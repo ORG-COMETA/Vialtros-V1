@@ -39,9 +39,9 @@ apt-get install -y docker-ce docker-ce-cli containerd.io \
 systemctl enable --now docker
 
 install -d -m 0750 "$install_dir"
-install -d -o 1000 -g 1000 -m 0750 /var/jenkins_home
 install -m 0644 "$script_dir/Dockerfile" "$install_dir/Dockerfile"
 install -m 0644 "$script_dir/compose.yaml" "$install_dir/compose.yaml"
+install -m 0644 "$script_dir/plugins.txt" "$install_dir/plugins.txt"
 
 docker_gid="$(getent group docker | cut -d: -f3)"
 if [[ -z "$docker_gid" ]]; then
