@@ -1,22 +1,27 @@
-# SonarQube
+# SonarCloud
 
-Vialtros analiza el backend Django, el frontend React y los workflows de GitHub Actions con SonarCloud. La configuración del análisis está en `sonar-project.properties` y el workflow en `.github/workflows/sonarqube.yml`.
+El workflow `.github/workflows/sonarqube.yml` analiza el backend Django, el frontend React y los workflows de GitHub Actions. `sonar-project.properties` contiene el nombre del proyecto; las claves de organización y proyecto se proporcionan mediante variables de GitHub Actions para que Vialtros-V1 no dependa de la configuración de otro repositorio.
 
-## Configuración inicial
+## Configuración de Vialtros-V1
 
-1. En SonarCloud, importa el repositorio a la organización `Vialtros-ORG` y configura `Develop` como rama principal del análisis. Usa la clave de organización `vialtros-org` y la clave de proyecto `Vialtros-ORG_Vialtros`, como están declaradas en `sonar-project.properties`.
-2. Genera un token de análisis para ese proyecto.
-3. En GitHub, abre **Settings > Secrets and variables > Actions** y agrega el secret `SONAR_TOKEN` con el token generado en SonarCloud. El workflow ya apunta a `https://sonarcloud.io`; no requiere una variable `SONAR_HOST_URL`.
-4. Integra las ramas de trabajo mediante Pull Request a `Develop`; después de promover los cambios, `master` ejecuta un análisis de rama. Para un análisis manual, selecciona la rama que quieras analizar en **Actions > SonarQube > Run workflow**.
+1. En SonarQube Cloud, importa `ORG-COMETA/Vialtros-V1` dentro de una organización vinculada a la organización de GitHub `ORG-COMETA`. Configura `Develop` como rama principal del análisis.
+2. Copia la clave exacta de organización y la clave del proyecto desde la página de información del proyecto en SonarQube Cloud.
+3. En GitHub, abre **Settings > Secrets and variables > Actions > Variables** y agrega:
+   - `SONAR_ORGANIZATION`: la clave de la organización SonarQube Cloud.
+   - `SONAR_PROJECT_KEY`: la clave del proyecto SonarQube Cloud.
+4. En **Settings > Secrets and variables > Actions > Secrets**, agrega `SONAR_TOKEN` con un token que tenga permiso para ejecutar análisis en ese proyecto.
+5. Ejecuta el workflow **SonarQube** desde **Actions** o actualiza la rama del Pull Request.
 
-El workflow analiza todas las Pull Requests, sin filtrar por rama destino ni por rutas modificadas. También analiza los cambios que lleguen a `master` y modifiquen `backend/**`, `frontend/src/**`, `.github/workflows/**` o `sonar-project.properties`, y puede ejecutarse manualmente desde Actions. En las ejecuciones que llegan al escáner, espera el resultado del Quality Gate. La integración de SonarCloud con GitHub debe estar configurada para el repositorio para que el bot publique el resumen del Quality Gate en la conversación de la PR.
+Las claves son valores específicos de SonarQube Cloud; no deben deducirse del nombre visible de GitHub. El workflow valida que las dos variables y el secreto estén presentes antes de iniciar el escáner. Si falta alguno, informa el nombre de la configuración pendiente sin mostrar el token.
 
-El secret `SONAR_TOKEN` es necesario para publicar el análisis. GitHub no entrega secrets a los workflows que se disparan desde un fork; por eso, una PR externa sí activa el workflow y ejecuta las pruebas, pero el paso del escáner no podrá autenticarse y fallará. No uses `pull_request_target` para exponer el token al código de un fork.
+GitHub no entrega secretos a los workflows de Pull Requests externos que vienen de forks. En esos PR el workflow conserva las validaciones de cobertura, pero omite el análisis SonarCloud con una notificación. No uses `pull_request_target` para exponer el token al código de un fork.
 
-## Ramas y Pull Requests
+## Eventos y ramas
 
-SonarCloud admite análisis de Pull Requests y ramas. `Develop` es la rama principal del análisis y `master` se analiza como una segunda rama. El análisis y la decoración de una PR requieren que SonarCloud reconozca su rama base y que el proyecto esté vinculado al repositorio correcto en la organización `vialtros-org`. Si se agregan otras ramas destino, deben analizarse en SonarCloud para que este pueda compararlas.
+El workflow analiza Pull Requests de ramas del mismo repositorio, pushes a `Develop` y `master` que modifiquen `backend/**`, `frontend/src/**`, `.github/workflows/**` o `sonar-project.properties`, y permite ejecución manual. Espera el resultado del Quality Gate. La integración de SonarCloud con GitHub debe estar enlazada a `ORG-COMETA/Vialtros-V1` para que publique la decoración del análisis en el Pull Request.
 
 ## Alcance
 
-El job construye una imagen del backend, ejecuta sus pruebas Django con cobertura, instala las dependencias del frontend y ejecuta Jest con cobertura. Después normaliza los reportes y ejecuta el escáner SonarCloud, que analiza el código y espera el Quality Gate. Se excluyen migraciones de Django, dependencias instaladas, builds, cobertura generada, archivos estáticos recolectados, bytecode, bundles minificados y lockfiles. La cobertura depende de que los reportes se generen y sus rutas coincidan con `sonar-project.properties`.
+El job construye una imagen del backend, ejecuta las pruebas Django con cobertura, instala las dependencias del frontend y ejecuta Jest con cobertura. Después normaliza los reportes y ejecuta el escáner SonarCloud. Se excluyen migraciones de Django, dependencias instaladas, builds, cobertura generada, archivos estáticos recolectados, bytecode, bundles minificados y lockfiles. La cobertura depende de que los reportes se generen y sus rutas coincidan con `sonar-project.properties`.
+
+Consulta la documentación oficial de [configuración inicial del proyecto](https://docs.sonarsource.com/sonarqube-cloud/managing-your-projects/administering-your-projects/setting-up-project), [solución de problemas de análisis](https://docs.sonarsource.com/sonarqube-cloud/appendices/troubleshooting) y [variables de GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#vars-context).

@@ -6,7 +6,7 @@ on:
     # Los filtros por rutas omiten PR que solo cambian configuración o documentación,
     # y `branches` puede dejar fuera PR hacia otras ramas.
   push:
-    branches: [master]
+    branches: [Develop, master]
     paths:
       - 'backend/**'
       - 'frontend/src/**'
@@ -105,11 +105,39 @@ jobs:
           report.write_text("\n".join(normalized) + "\n", encoding="utf-8")
           PY
 
+      - name: Validate SonarCloud configuration
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+        run: |
+          if [[ -z "$SONAR_TOKEN" ]]; then
+            echo "::error::Configure the SONAR_TOKEN Actions secret for Vialtros-V1."
+            exit 1
+          fi
+          if [[ -z "$SONAR_ORGANIZATION" ]]; then
+            echo "::error::Configure the SONAR_ORGANIZATION Actions variable with the exact SonarCloud organization key."
+            exit 1
+          fi
+          if [[ -z "$SONAR_PROJECT_KEY" ]]; then
+            echo "::error::Configure the SONAR_PROJECT_KEY Actions variable with the exact Vialtros-V1 SonarCloud project key."
+            exit 1
+          fi
+
+      - name: Explain skipped SonarCloud analysis for external forks
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: echo "::notice::SonarCloud is skipped because GitHub does not expose repository secrets to pull requests from forks."
+
       - name: Run SonarQube analysis
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: SonarSource/sonarqube-scan-action@a31c9398be7ace6bbfaf30c0bd5d415f843d45e9 # v7.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: https://sonarcloud.io
         with:
           args: >-
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
             -Dsonar.qualitygate.wait=true

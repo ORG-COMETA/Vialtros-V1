@@ -20,9 +20,13 @@ Pull Request.
 
 ## Workflow SonarQube
 
-`.github/workflows/sonarqube.yml` analiza Pull Requests, pushes a `master` que
-modifiquen rutas incluidas en sus filtros, y permite ejecución manual. Usa
-SonarCloud y requiere el secreto `SONAR_TOKEN` configurado en GitHub Actions.
+`.github/workflows/sonarqube.yml` analiza Pull Requests del mismo repositorio,
+pushes a `Develop` y `master` que modifiquen rutas incluidas en sus filtros, y
+permite ejecución manual. Requiere el secreto `SONAR_TOKEN` y las variables
+`SONAR_ORGANIZATION` y `SONAR_PROJECT_KEY` configuradas en GitHub Actions. Para
+Pull Requests desde forks externos, omite el análisis SonarCloud porque GitHub
+no expone secretos a esos workflows. La configuración completa está en
+[SonarCloud](sonarqube.md).
 
 Este análisis es un workflow independiente del job `CI`; una integración
 externa de GitHub puede publicar checks adicionales que no se definen en este
