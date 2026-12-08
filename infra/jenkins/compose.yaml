@@ -14,7 +14,12 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - /var/jenkins_home:/var/jenkins_home
+      - jenkins_home:/var/jenkins_home
       - /var/run/docker.sock:/var/run/docker.sock
     cpus: 1.0
     mem_limit: 3g
+
+volumes:
+  # Reuses the volume created by the earlier `docker run -v jenkins_home:...` setup.
+  jenkins_home:
+    name: jenkins_home
