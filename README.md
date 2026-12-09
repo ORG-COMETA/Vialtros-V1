@@ -47,8 +47,8 @@ stack con Docker Compose.
 Clona el repositorio y crea el archivo local de variables de entorno:
 
 ```bash
-git clone https://github.com/Vialtros-ORG/Vialtros.git
-cd Vialtros
+git clone https://github.com/ORG-COMETA/Vialtros-V1.git
+cd Vialtros-V1
 cp .env.example .env
 ```
 
@@ -237,5 +237,5 @@ preparar la descripción.
 ## Proyecto y equipo
 
 Vialtros es un proyecto académico de gestión de rutas. Consulta el
-[repositorio en GitHub](https://github.com/Vialtros-ORG/Vialtros) y el
+[repositorio en GitHub](https://github.com/ORG-COMETA/Vialtros-V1) y el
 [tablero de Trello](https://trello.com/b/Uu3eBPav/vialtros).

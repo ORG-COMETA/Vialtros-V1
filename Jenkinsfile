@@ -7,7 +7,8 @@ pipeline {
     }
 
     environment {
-        BACKEND_IMAGE = "vialtros-backend-jenkins:${BUILD_NUMBER}"
+        BACKEND_IMAGE = ''
+        FRONTEND_IMAGE = ''
     }
 
     stages {
@@ -22,14 +23,20 @@ pipeline {
             steps {
                 script {
                     def sourceRevision = env.GIT_COMMIT ?: env.BUILD_NUMBER ?: 'local'
-                    def imageTag = sourceRevision
+                    def revisionTag = sourceRevision
                         .replaceAll('[^A-Za-z0-9_.-]', '-')
                         .take(12)
+                    def buildTag = (env.BUILD_TAG ?: env.BUILD_NUMBER ?: 'local')
+                        .replaceAll('[^A-Za-z0-9_.-]', '-')
+                        .take(32)
+                    def imageTag = "${revisionTag}-${buildTag}"
                     def registry = (env.DOCKER_REGISTRY ?: '').trim().replaceAll('/+$', '')
                     def namespace = (env.DOCKER_IMAGE_NAMESPACE ?: '').trim().replaceAll('/+$', '')
                     def imagePrefix = [registry, namespace].findAll { it }.join('/')
                     def backendImage = "${imagePrefix ? imagePrefix + '/' : ''}vialtros-backend:${imageTag}"
                     def frontendImage = "${imagePrefix ? imagePrefix + '/' : ''}vialtros-frontend:${imageTag}"
+                    env.BACKEND_IMAGE = backendImage
+                    env.FRONTEND_IMAGE = frontendImage
 
                     def buildImages = {
                         withEnv([
@@ -98,8 +105,6 @@ pipeline {
                     # el propietario del workspace de Jenkins.
                     chmod 0777 backend/test-reports
 
-                    docker build -t "$BACKEND_IMAGE" ./backend
-
                     docker run --rm \
                         -e DJANGO_SECRET_KEY="jenkins-${BUILD_TAG:-build-${BUILD_NUMBER}}" \
                         -e HOME=/tmp \
@@ -140,7 +145,13 @@ PY
 
     post {
         always {
-            sh 'docker image rm "$BACKEND_IMAGE" >/dev/null 2>&1 || true'
+            sh '''
+                for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
+                    if [ -n "$image" ]; then
+                        docker image rm "$image" >/dev/null 2>&1 || true
+                    fi
+                done
+            '''
         }
     }
 }

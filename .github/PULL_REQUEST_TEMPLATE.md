@@ -1,24 +1,31 @@
-## Descripción breve
-<!-- Contexto o motivo del cambio -->
+## Qué cambió y por qué
+<!-- Resume el cambio y el problema que resuelve. -->
 
-## Qué cambió
-<!-- Resumen del cambio en 1-3 líneas -->
+## Tarea asociada
 
-## Cómo se validó
-<!-- Qué revisaste o probaste -->
+- Trello: <!-- ID y enlace -->
+- Issue de GitHub (si aplica): <!-- enlace -->
 
-## Comandos utilizados
+## Validación
+<!-- Indica cada comando ejecutado y su resultado; aclara lo que no se pudo ejecutar. -->
 
-```bash
+| Comando o check | Resultado |
+| --- | --- |
+| `git diff --check` | <!-- aprobado / falló --> |
+| Enlaces locales del README | <!-- aprobado / falló --> |
+| Lint de Markdown | <!-- aprobado / falló --> |
+| Contrato OpenAPI (si existe en el repositorio) | <!-- aprobado / falló / no aplica --> |
+| CI / backend | <!-- aprobado / falló / pendiente --> |
+| CI / frontend | <!-- aprobado / falló / pendiente --> |
+| CI / Docker Compose | <!-- aprobado / falló / pendiente --> |
+| SonarCloud (si aplica) | <!-- aprobado / falló / pendiente --> |
 
-```
+## Evidencia e imágenes
+<!-- Adjunta una captura de pantalla o el resultado de una prueba. No incluyas secretos ni datos personales. -->
 
-## Imágenes de prueba
-<!-- Obligatorio: captura de pantalla o resultado de una prueba -->
+## Revisión
 
-## Checklist
-
-- [ ] El backend corre sin errores localmente
-- [ ] Las pruebas pasan
-- [ ] No rompe funcionalidad existente
-- [ ] Está listo para revisión
+- [ ] La rama de destino es `Develop`.
+- [ ] La tarjeta de Trello y el issue relacionado están enlazados, si aplica.
+- [ ] Los checks requeridos finalizaron correctamente.
+- [ ] Asigné a una persona revisora.

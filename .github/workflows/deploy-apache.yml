@@ -82,6 +82,7 @@ jobs:
           script: |
 
             APP_DIR="/var/www/ds1/Vialtros"
+            REPO_URL="https://github.com/ORG-COMETA/Vialtros-V1.git"
 
             echo "================================="
             echo "Starting deployment..."
@@ -97,19 +98,22 @@ jobs:
 
             if [ ! -d ".git" ]; then
               echo "Cloning repository..."
-              git clone https://github.com/Axwyk/Vialtros.git .
+              git clone "$REPO_URL" .
+            elif git remote get-url origin >/dev/null 2>&1; then
+              git remote set-url origin "$REPO_URL"
+            else
+              git remote add origin "$REPO_URL"
             fi
 
             # =========================================
             # ACTUALIZAR REPO
             # =========================================
 
-            echo "Pulling latest changes..."
+            echo "Syncing the deployment checkout with origin/master..."
 
-            git reset --hard
+            git fetch origin master
+            git checkout -B master FETCH_HEAD
             git clean -fd
-
-            git pull origin master
 
             # =========================================
             # VERIFICAR ESTRUCTURA
