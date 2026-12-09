@@ -2,6 +2,7 @@
 <!-- Resume el cambio y el problema que resuelve. -->
 
 ## Tarea asociada
+
 - Trello: <!-- ID y enlace -->
 - Issue de GitHub (si aplica): <!-- enlace -->
 
@@ -23,6 +24,7 @@
 <!-- Adjunta una captura de pantalla o el resultado de una prueba. No incluyas secretos ni datos personales. -->
 
 ## Revisión
+
 - [ ] La rama de destino es `Develop`.
 - [ ] La tarjeta de Trello y el issue relacionado están enlazados, si aplica.
 - [ ] Los checks requeridos finalizaron correctamente.
