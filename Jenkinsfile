@@ -115,24 +115,25 @@ pipeline {
                         env.DOCKER_IMAGE_NAMESPACE
                     ).backend
 
-                    withEnv(["BACKEND_IMAGE=${backendImage}"]) {
+                    withEnv([
+                        "BACKEND_IMAGE=${backendImage}",
+                        "TEST_CONTAINER=vialtros-backend-test-${env.BUILD_NUMBER}"
+                    ]) {
                         sh '''
                             set -eu
 
                             rm -rf backend/test-reports
                             mkdir -p backend/test-reports
-                            # El contenedor ejecuta como app y el bind mount conserva
-                            # el propietario del workspace de Jenkins.
-                            chmod 0777 backend/test-reports
+                            docker rm --force "$TEST_CONTAINER" >/dev/null 2>&1 || true
 
-                            docker run --rm \
+                            docker create --name "$TEST_CONTAINER" \
                                 -e DJANGO_SECRET_KEY="jenkins-${BUILD_TAG:-build-${BUILD_NUMBER}}" \
                                 -e HOME=/tmp \
-                                -v "$PWD/backend/test-reports:/tmp/test-reports" \
                                 --entrypoint sh "$BACKEND_IMAGE" \
                                 -c '
                                     set -eu
                                     umask 022
+                                    mkdir -p /tmp/test-reports
                                     test -w /tmp/test-reports
                                     python -m pip install --no-cache-dir --user unittest-xml-reporting==4.0.0
 
@@ -150,6 +151,13 @@ PY
                                         --noinput \
                                         --verbosity=2
                                 '
+
+                            test_status=0
+                            docker start --attach "$TEST_CONTAINER" || test_status=$?
+                            docker cp "$TEST_CONTAINER:/tmp/test-reports/junit.xml" \
+                                backend/test-reports/junit.xml >/dev/null 2>&1 || true
+                            docker rm "$TEST_CONTAINER" >/dev/null 2>&1 || true
+                            exit "$test_status"
                         '''
                     }
                 }
