@@ -64,6 +64,7 @@ pipeline {
                     }
 
                     def credentialsId = (env.DOCKER_CREDENTIALS_ID ?: '').trim()
+                    def registry = (env.DOCKER_REGISTRY ?: '').trim()
                     if (credentialsId && registry) {
                         withCredentials([
                             usernamePassword(
