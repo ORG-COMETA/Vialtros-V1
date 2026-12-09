@@ -1,20 +1,16 @@
-name: Deploy to Apache (Manual)
+name: Deploy to VPS (Production, Manual)
 
 on:
   workflow_dispatch:
-    inputs:
-      environment:
-        description: 'Deployment environment'
-        required: true
-        default: 'production'
-        type: choice
-        options:
-          - production
-          - staging
+
+concurrency:
+  group: vialtros-vps-production
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout code
@@ -67,6 +63,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Verify production release branch exists in the new repository
+        env:
+          REPO_URL: https://github.com/ORG-COMETA/Vialtros-V1.git
+        run: git ls-remote --exit-code "$REPO_URL" refs/heads/master
+
       # =========================================
       # DEPLOY VPS
       # =========================================
@@ -80,40 +81,55 @@ jobs:
           port: ${{ secrets.SERVER_SSH_PORT }}
 
           script: |
+            set -eu
 
             APP_DIR="/var/www/ds1/Vialtros"
             REPO_URL="https://github.com/ORG-COMETA/Vialtros-V1.git"
+            DEPLOY_BRANCH="master"
 
             echo "================================="
             echo "Starting deployment..."
             echo "================================="
 
-            mkdir -p $APP_DIR
-
-            cd $APP_DIR || exit 1
+            mkdir -p "$APP_DIR"
 
             # =========================================
             # CLONAR REPO SI NO EXISTE
             # =========================================
 
-            if [ ! -d ".git" ]; then
+            if ! git -C "$APP_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+              if [ -n "$(find "$APP_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+                echo "Refusing to clone into a non-empty directory without a Git checkout: $APP_DIR" >&2
+                exit 1
+              fi
               echo "Cloning repository..."
-              git clone "$REPO_URL" .
-            elif git remote get-url origin >/dev/null 2>&1; then
-              git remote set-url origin "$REPO_URL"
+              git clone --branch "$DEPLOY_BRANCH" "$REPO_URL" "$APP_DIR"
             else
-              git remote add origin "$REPO_URL"
+              if git -C "$APP_DIR" remote get-url origin >/dev/null 2>&1; then
+                git -C "$APP_DIR" remote set-url origin "$REPO_URL"
+              else
+                git -C "$APP_DIR" remote add origin "$REPO_URL"
+              fi
             fi
+
+            cd "$APP_DIR"
 
             # =========================================
             # ACTUALIZAR REPO
             # =========================================
 
-            echo "Syncing the deployment checkout with origin/master..."
+            echo "Syncing the deployment checkout with origin/$DEPLOY_BRANCH..."
 
-            git fetch origin master
-            git checkout -B master FETCH_HEAD
-            git clean -fd
+            if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+              echo "The VPS checkout has local changes; refusing to overwrite them." >&2
+              git status --short >&2
+              exit 1
+            fi
+
+            git fetch --prune origin "$DEPLOY_BRANCH"
+            git checkout -B "$DEPLOY_BRANCH" "origin/$DEPLOY_BRANCH"
+            git reset --hard "origin/$DEPLOY_BRANCH"
+            echo "Deployment source: $(git remote get-url origin) @ $(git rev-parse --short HEAD)"
 
             # =========================================
             # VERIFICAR ESTRUCTURA
@@ -127,6 +143,12 @@ jobs:
 
             echo "Backend structure:"
             ls -la backend || exit 1
+
+            if [ ! -s backend/.env ]; then
+              echo "Missing backend/.env required by the vialtros-django systemd service." >&2
+              echo "Create it on the VPS with the production runtime settings before deploying." >&2
+              exit 1
+            fi
 
             # =========================================
             # FRONTEND
@@ -169,7 +191,7 @@ jobs:
               python3 -m venv venv
             fi
 
-            source venv/bin/activate
+            . venv/bin/activate
 
             pip install --upgrade pip
 

@@ -38,7 +38,7 @@ genérica para desplegar toda la plataforma en producción:
 | Workflow | Disparador | Alcance |
 | --- | --- | --- |
 | `.github/workflows/deploy.yml` | Push a `master` | Construye y publica el frontend en GitHub Pages; no despliega el backend. |
-| `.github/workflows/deploy-apache.yml` | Ejecución manual (`workflow_dispatch`) | Prepara frontend/backend y se conecta por SSH al servidor configurado en los GitHub Secrets. Requiere servidor, secretos y configuración externa. |
+| `.github/workflows/deploy-apache.yml` | Manual, producción (`workflow_dispatch`) | Actualiza el checkout de la VPS al repositorio nuevo y despliega `master`; requiere SSH, secretos y configuración externa. |
 | `.github/workflows/backend.yml` | Workflow reutilizable (`workflow_call`) | Validación de build, checks, pruebas y arranque del contenedor backend; no es un workflow de publicación. |
 
 `etc/apache2/` y `etc/systemd/` contienen archivos de configuración de servidor,
@@ -46,6 +46,59 @@ pero requieren adaptación a las rutas, usuario, dominio, TLS, base de datos y
 secretos del ambiente de destino. Verifica esos requisitos y el workflow de
 despliegue antes de usarlo; no presupongas que se aprovisiona una plataforma
 completa automáticamente.
+
+### Migrar el checkout de la VPS al repositorio nuevo
+
+`.github/workflows/deploy-apache.yml` actualiza el checkout existente en
+`/var/www/ds1/Vialtros` para usar
+`https://github.com/ORG-COMETA/Vialtros-V1.git` y despliega la rama `master`.
+El nombre del directorio del servidor se conserva porque Apache y systemd usan
+esa ruta. La selección de rama al ejecutar `workflow_dispatch` elige la versión
+del workflow; no cambia la rama del código que se despliega.
+
+La referencia `origin/master` del repositorio nuevo todavía debe contener la
+versión aprobada para producción. Para la primera migración, ejecuta
+`.github/workflows/deploy-apache.yml` con `Develop` como referencia del workflow
+mientras `master` aún no tenga esta corrección. GitHub puede mostrar el nombre
+del workflow de la rama predeterminada, que seguirá siendo el nombre antiguo
+hasta que se promueva el cambio a `master`. Así se ejecuta la lógica nueva, que
+cambia `origin` en la VPS y descarga el release de `master`. No ejecutes la
+versión antigua del workflow desde `master`: esa referencia conserva el URL del
+repositorio anterior.
+
+El workflow ahora solo despliega producción. La opción `staging` se retiró
+porque no tenía directorio, secretos ni configuración separados. Si el checkout
+de la VPS tiene cambios locales, el despliegue se detiene para evitar
+sobrescribirlos; inspecciónalos antes de volver a ejecutar.
+
+Antes de ejecutar, confirma en GitHub Secrets los valores usados por SSH, la
+compilación frontend y las migraciones: `SERVER_HOST`, `SERVER_USER`,
+`SERVER_SSH_KEY`, `SERVER_SSH_PORT`, `REACT_APP_API_URL`,
+`REACT_APP_GOOGLE_MAPS_API_KEY`, `REACT_APP_GOOGLE_MAPS_MAP_ID`, `DB_ENGINE`,
+`DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DJANGO_SECRET_KEY` y
+`DJANGO_ALLOWED_HOSTS`. En la VPS debe existir `backend/.env`, porque
+`etc/systemd/vialtros-django.service` lo usa para el entorno de ejecución del
+servicio. Los secretos de GitHub se exportan durante el despliegue y no
+actualizan ese archivo; conserva allí las variables de producción y mantenlas
+sincronizadas con las usadas por el workflow. El job aborta antes de reiniciar
+servicios si el archivo falta. No es posible validar desde el repositorio que
+los secretos sigan vigentes, que `backend/.env` esté correcto ni que la VPS haya
+completado la migración.
+
+Después de una ejecución exitosa, comprueba directamente en la VPS:
+
+```bash
+cd /var/www/ds1/Vialtros
+git remote get-url origin
+git branch --show-current
+git rev-parse --short HEAD
+sudo systemctl is-active vialtros-django
+sudo systemctl is-active apache2
+```
+
+El remoto debe ser `ORG-COMETA/Vialtros-V1`, la rama desplegada debe ser
+`master` y ambos servicios deben responder `active`. No se ha ejecutado un
+despliegue en la VPS como parte de esta revisión.
 
 ## Lista de verificación para un ambiente real
 
