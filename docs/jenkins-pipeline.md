@@ -8,6 +8,38 @@ El aprovisionamiento y acceso seguro del controlador están en la guía del
 
 ## Etapas actuales
 
+El siguiente diagrama muestra el orden que ejecuta hoy `Jenkinsfile`. Las
+imágenes se construyen antes de las pruebas de backend, permanecen locales en
+el Docker Engine del agente y se eliminan al terminar. No hay una etapa de
+publicación ni de despliegue en Jenkins.
+
+```mermaid
+flowchart TD
+    A["1. Checkout<br/>checkout scm"] --> B["2. Build<br/>imagen backend + imagen frontend"]
+    B --> C["3. Test - Backend<br/>python manage.py test"]
+    C --> D["JUnit<br/>publica y archiva el reporte"]
+    D --> E["Post always: cleanup<br/>elimina las imágenes del build"]
+```
+
+| Etapa | Acción actual | Resultado |
+| --- | --- | --- |
+| Checkout | Obtiene del SCM la revisión elegida por el job. | Código del commit que se va a validar. |
+| Build | Construye las imágenes Docker de backend y frontend. | Imágenes locales etiquetadas con revisión y ejecución. |
+| Test - Backend | Ejecuta la suite Django dentro de la imagen del backend. | Estado de pruebas y reporte JUnit. |
+| Post | Publica el reporte JUnit si se ejecutó la etapa de pruebas y elimina las imágenes al finalizar. | Evidencia del build sin conservar imágenes para despliegue. |
+
+Si las pruebas fallan, Jenkins marca el build como fallido; la limpieza corre
+igualmente. El orden real no coincide con un pipeline que prueba primero y
+construye las imágenes al final. El diagrama documenta el `Jenkinsfile`
+presente; no implica que Jenkins ya despliegue a la VPS.
+
+El CI de [GitHub Actions](ci-checks.md) es independiente: se ejecuta en pushes
+y Pull Requests, y añade pruebas de frontend, Compose/PostgreSQL y controles de
+documentación. En la configuración de Jenkins revisada para este trabajo, el
+job `Vialtros-CI` apunta a `Develop` y tiene desactivados los disparadores
+automáticos; se inicia con **Build Now**. El disparador se configura en Jenkins,
+no en este archivo.
+
 El pipeline usa sintaxis Declarative, solicita cualquier agente disponible con
 `agent any` y ejecuta `checkout scm` dentro de `stage('Checkout')`. La opción
 `skipDefaultCheckout()` evita que Jenkins haga también el checkout automático

@@ -231,7 +231,7 @@ Para ejecutar el `Jenkinsfile` de `ORG-COMETA/Vialtros-V1` como job de CI, usa *
 | Credentials | No son necesarias para este repositorio público; si cambia a privado, usa una credencial de solo lectura de Jenkins. |
 | Branch specifier | `*/Develop` para la rama de integración; usa `*/<rama-publicada>` para probar otra rama |
 | Script Path | `Jenkinsfile` |
-| Poll SCM | `H/5 * * * *` mientras no exista un webhook entrante seguro |
+| Poll SCM | Opcional: `H/5 * * * *` para habilitar sondeo periódico; no está definido por el `Jenkinsfile`. |
 
 Jenkins requiere que la rama exista en el remoto y que el especificador use el
 patrón `*/<nombre-de-rama>`. No almacenes tokens, contraseñas ni claves en el
