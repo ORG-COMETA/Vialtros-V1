@@ -231,7 +231,7 @@ Para ejecutar el `Jenkinsfile` de `ORG-COMETA/Vialtros-V1` como job de CI, usa *
 | Credentials | No son necesarias para este repositorio público; si cambia a privado, usa una credencial de solo lectura de Jenkins. |
 | Branch specifier | `*/Develop` para la rama de integración; usa `*/<rama-publicada>` para probar otra rama |
 | Script Path | `Jenkinsfile` |
-| Poll SCM | `H/5 * * * *` mientras no exista un webhook entrante seguro |
+| Disparadores | Ninguno en la configuración actual; el job se ejecuta manualmente. Configura webhook o polling de SCM cuando se habilite la ejecución automática. |
 
 Jenkins requiere que la rama exista en el remoto y que el especificador use el
 patrón `*/<nombre-de-rama>`. No almacenes tokens, contraseñas ni claves en el
@@ -239,17 +239,27 @@ repositorio.
 
 ## Evidencias y estado de aceptación
 
-La siguiente evidencia corresponde a una verificación anterior y no garantiza
-el estado actual del servidor. Repite estas comprobaciones antes de considerar
-la instancia lista. Según el registro y la salida de consola compartidos, se verificaron acceso SSH,
-Docker, Docker Compose, Jenkins en ejecución, acceso a la UI por túnel SSH,
-activación del plugin Docker Pipeline y un checkout exitoso de `Develop` desde
-GitHub. En Jenkins también se configuraron las credenciales `github-creds` y
-`dockerhub-creds`; no se incluyen sus valores. La salida `SUCCESS` corresponde
-al job de verificación manual, que comprobó el checkout y que Jenkins puede
-ejecutar Docker/Compose. No ejecutó el `Jenkinsfile` completo; ese pipeline se
-valida en las tareas de CI/CD relacionadas. Adjunta al ticket las capturas
-originales sin secretos.
+La configuración del controlador y la VPS se documentó y verificó en la tarea
+de aprovisionamiento. El 9 de diciembre de 2026 también se revisó el job
+[`Vialtros-CI`](https://jenkins.vialtros.tech/job/Vialtros-CI/): usa el repositorio
+actual, la rama `*/Develop`, el archivo `Jenkinsfile` y no requiere credenciales
+Git mientras el repositorio sea público. Los disparadores automáticos están
+desactivados; el build se inició manualmente.
+
+El build #4 confirmó el checkout de `Develop` desde
+`ORG-COMETA/Vialtros-V1` y construyó las dos imágenes. La primera ejecución de
+las pruebas detectó problemas al recuperar la imagen del backend y al compartir
+el reporte entre el controlador Jenkins y el daemon Docker. El build
+[#7](https://jenkins.vialtros.tech/job/Vialtros-CI/7/) validó la corrección en
+la rama `fix/20-jenkins-test-image-env`: ambas imágenes se construyeron, las 30
+pruebas del backend pasaron y Jenkins publicó el reporte JUnit. Después de esa
+prueba, la configuración del job quedó restaurada a `*/Develop`.
+
+Esta verificación cubre CI. El `Jenkinsfile` no despliega la aplicación, y no
+se comprobó aquí el destino de producción ni el estado del servicio de Vialtros
+en la VPS. No uses el resultado de Jenkins como evidencia de un despliegue
+exitoso. Adjunta al ticket capturas de la instancia y la consola de Jenkins sin
+secretos.
 
 | Criterio | Estado con la información disponible |
 | --- | --- |
@@ -257,19 +267,22 @@ originales sin secretos.
 | Docker y Docker Compose | Instalados y comprobados (`hello-world`, Docker Engine y Compose v5.8.1); adjuntar capturas |
 | Jenkins operativo y UI segura | HTTP redirige con 301; HTTPS `/login` devuelve 200 con TLS válido mediante Nginx |
 | Plugins Git, Docker y Pipeline | Checkout y job Pipeline comprobados; verifica la lista nominal tras instalar los plugins del manifiesto en el volumen actual |
-| Panel de administración | Asistente inicial reportado como completado; la página de acceso HTTPS responde, pero el inicio de sesión no se revalidó aquí |
-| Conexión de Jenkins al repositorio anterior y checkout | Verificado históricamente: `vialtros-checkou` descargó `Develop` de `Vialtros-ORG/Vialtros` con `github-creds` y terminó en `SUCCESS`; el nuevo repositorio debe validarse por separado. |
+| Panel de administración | Dashboard de Jenkins abierto tras iniciar sesión; no se registraron ni compartieron credenciales |
+| Job de Jenkins conectado al repositorio actual | Verificado: `Vialtros-CI` apunta a `ORG-COMETA/Vialtros-V1`, `*/Develop` y `Jenkinsfile`; el checkout de `Develop` se confirmó en el build #4. |
+| Pipeline CI del repositorio actual | Verificado en el build #7 de `fix/20-jenkins-test-image-env`: construyó backend y frontend, ejecutó 30 pruebas backend sin fallas y archivó `junit.xml`. |
+| Automatización de ejecuciones | Pendiente: los disparadores están desactivados; el build se inició manualmente. |
+| Despliegue de la aplicación en VPS | Pendiente de verificar por separado; este Jenkinsfile solo ejecuta CI y no tiene etapa de Delivery. |
 | Credenciales necesarias | `github-creds` y `dockerhub-creds` están configuradas en Jenkins; nunca documentar sus valores |
-| Entorno preparado para el pipeline CI/CD | Verificado: desde Jenkins responden Docker Engine y Compose; el `Jenkinsfile` del proyecto se prueba en la tarea de pipeline relacionada |
+| Entorno preparado para CI | Verificado: Jenkins puede ejecutar Docker Engine y Compose, y el pipeline del repositorio actual pasó en el build #7 |
 | Proveedor, recursos, instalación y configuración documentados | Documentados en este runbook; adjuntar capturas del proveedor y de la operación |
 
 Capturas recomendadas para el issue: resumen de instancia y recursos del VPS,
 `cat /etc/os-release`, `docker version`, `docker compose version`, salida de
 `docker ps` con nombres/IP ocultos, dashboard de Jenkins sin mostrar datos de
 usuario o contraseñas, URL HTTPS con certificado válido, plugins instalados y el
-Console Output del job `vialtros-checkou` con checkout de GitHub, versiones de
-Docker/Compose y `SUCCESS`. También adjunta la evidencia SSH/recursos y el panel
-del VPS. Guarda
+Console Output del job `Vialtros-CI` con el checkout del repositorio nuevo,
+builds de ambas imágenes, pruebas y reporte JUnit. También adjunta la evidencia
+SSH/recursos y el panel del VPS. Guarda
 las capturas fuera del repositorio y oculta direcciones IP y datos personales.
 
 ## Referencias

@@ -30,17 +30,24 @@ Si solo se configura una de las variables de autenticación, el pipeline falla
 con un mensaje de configuración antes de construir. Si un `docker build`
 falla, Jenkins conserva el código de salida y marca el pipeline como fallido.
 
-Después del checkout, la etapa **Test - Backend** reutiliza la imagen de backend
-construida en `Build`:
+Después de `Build`, la etapa **Test - Backend** usa la misma etiqueta de imagen
+del backend, calculada desde el commit y el número de ejecución:
 
 1. Instala `unittest-xml-reporting` dentro del contenedor de pruebas.
 2. Ejecuta toda la suite con `python manage.py test`.
-3. Genera `backend/test-reports/junit.xml`.
-4. Publica el XML con el plugin JUnit y lo conserva como artefacto del build.
+3. Genera el XML dentro del contenedor y lo copia al workspace de Jenkins con
+   `docker cp`; así el reporte no depende de que el daemon Docker y el
+   controlador compartan la misma ruta física del workspace.
+4. Publica `backend/test-reports/junit.xml` con el plugin JUnit y lo conserva
+   como artefacto del build.
 
 El comando de pruebas conserva el código de salida de Django. Si una prueba
-falla, la etapa falla y Jenkins detiene el pipeline. La validación sigue el
-mismo comando de backend que usa el [workflow de CI de GitHub Actions](ci-checks.md).
+falla, la etapa falla y Jenkins detiene el pipeline. Si el comando falla antes
+de generar el XML, Jenkins conserva el error original sin reemplazarlo por un
+error secundario del publicador JUnit. En el build #7, Django usó una base de
+pruebas SQLite en memoria según la configuración actual del backend. Esto no
+sustituye la prueba de integración con PostgreSQL que ejecuta el workflow de
+Docker Compose en [GitHub Actions](ci-checks.md).
 El agente necesita Git, Docker CLI y acceso a un daemon Docker. Python, Node y
 las dependencias se instalan dentro de las imágenes durante el build.
 Al terminar, el pipeline elimina las imágenes construidas para no acumularlas
