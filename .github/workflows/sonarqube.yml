@@ -6,7 +6,7 @@ on:
     # Los filtros por rutas omiten PR que solo cambian configuración o documentación,
     # y `branches` puede dejar fuera PR hacia otras ramas.
   push:
-    branches: [master]
+    branches: [Develop, master]
     paths:
       - 'backend/**'
       - 'frontend/src/**'

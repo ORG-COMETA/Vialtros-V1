@@ -1,9 +1,9 @@
 # Servidor cloud para Jenkins
 
-Documentación de aprovisionamiento y operación para los tickets
-[#58](https://github.com/Vialtros-ORG/Vialtros/issues/58) y
-[#59](https://github.com/Vialtros-ORG/Vialtros/issues/59). El servidor se
-aprovisionó en Hostinger después de que OCI Always Free no ofreciera capacidad
+Documentación de aprovisionamiento y operación de Jenkins para
+`ORG-COMETA/Vialtros-V1`. Las tareas #58 y #59 pertenecen al repositorio
+anterior y no tienen equivalentes con esos números en el repositorio nuevo.
+El servidor se aprovisionó en Hostinger después de que OCI Always Free no ofreciera capacidad
 para la forma Ampere A1 en la región de la cuenta. La VM A1 de OCI que se
 configuró durante el intento no se creó.
 
@@ -202,15 +202,17 @@ salidas que revelen credenciales antes de adjuntar capturas.
 
 ## Conexión con GitHub y pipeline
 
-El repositorio `Vialtros-ORG/Vialtros` es público, de modo que clonar por HTTPS
+El repositorio `ORG-COMETA/Vialtros-V1` es público, de modo que clonar por HTTPS
 no requiere un token de escritura. La conexión de red puede comprobarse desde el
 host o el contenedor con:
 
 ```bash
-git ls-remote https://github.com/Vialtros-ORG/Vialtros.git HEAD
+git ls-remote https://github.com/ORG-COMETA/Vialtros-V1.git HEAD
 ```
 
-El job de verificación `vialtros-checkou` completó correctamente el checkout de
+### Registro histórico del repositorio anterior
+
+El job de verificación `vialtros-checkou` registró un checkout correcto de
 `Develop` desde `Vialtros-ORG/Vialtros` usando la credencial Jenkins
 `github-creds`. El commit probado fue `1c318e593699e81472be820756d38f2a99ec2933`.
 En el mismo job, `docker version` respondió desde Jenkins con Docker Engine
@@ -219,28 +221,27 @@ v5.8.1. El resultado terminó en `Finished: SUCCESS`. Este fue un pipeline de
 verificación configurado en la interfaz; todavía no valida el `Jenkinsfile` del
 repositorio ni un build de las imágenes de Vialtros.
 
-Para ejecutar el `Jenkinsfile` del repositorio como job de CI, usa **Pipeline**
+Para ejecutar el `Jenkinsfile` de `ORG-COMETA/Vialtros-V1` como job de CI, usa **Pipeline**
 → **Pipeline script from SCM**:
 
 | Campo | Valor |
 | --- | --- |
 | SCM | Git |
-| Repository URL | `https://github.com/Vialtros-ORG/Vialtros.git` |
-| Credentials | `github-creds` en el job de verificación actual; el repositorio es público y permite checkout HTTPS sin credenciales |
-| Branch specifier | `*/task/58-servidor-cloud-jenkins` para esta PR |
+| Repository URL | `https://github.com/ORG-COMETA/Vialtros-V1.git` |
+| Credentials | No son necesarias para este repositorio público; si cambia a privado, usa una credencial de solo lectura de Jenkins. |
+| Branch specifier | `*/Develop` para la rama de integración; usa `*/<rama-publicada>` para probar otra rama |
 | Script Path | `Jenkinsfile` |
 | Poll SCM | `H/5 * * * *` mientras no exista un webhook entrante seguro |
 
-La rama `task/58-servidor-cloud-jenkins` ya está publicada en GitHub para esta
-PR. Jenkins requiere que la rama exista en el remoto y que el especificador use
-el patrón `*/<nombre-de-rama>`; después de integrar los cambios, cambia a
-`*/Develop`. Si el repositorio se vuelve privado, usa una credencial de lectura
-limitada, guardada en Jenkins Credentials. No almacenes tokens, contraseñas ni
-claves en el repositorio.
+Jenkins requiere que la rama exista en el remoto y que el especificador use el
+patrón `*/<nombre-de-rama>`. No almacenes tokens, contraseñas ni claves en el
+repositorio.
 
 ## Evidencias y estado de aceptación
 
-Según el registro y la salida de consola compartidos, se verificaron acceso SSH,
+La siguiente evidencia corresponde a una verificación anterior y no garantiza
+el estado actual del servidor. Repite estas comprobaciones antes de considerar
+la instancia lista. Según el registro y la salida de consola compartidos, se verificaron acceso SSH,
 Docker, Docker Compose, Jenkins en ejecución, acceso a la UI por túnel SSH,
 activación del plugin Docker Pipeline y un checkout exitoso de `Develop` desde
 GitHub. En Jenkins también se configuraron las credenciales `github-creds` y
@@ -257,7 +258,7 @@ originales sin secretos.
 | Jenkins operativo y UI segura | HTTP redirige con 301; HTTPS `/login` devuelve 200 con TLS válido mediante Nginx |
 | Plugins Git, Docker y Pipeline | Checkout y job Pipeline comprobados; verifica la lista nominal tras instalar los plugins del manifiesto en el volumen actual |
 | Panel de administración | Asistente inicial reportado como completado; la página de acceso HTTPS responde, pero el inicio de sesión no se revalidó aquí |
-| Conexión de Jenkins al repositorio y checkout | Verificado: `vialtros-checkou` descargó `Develop` con `github-creds` y terminó en `SUCCESS` |
+| Conexión de Jenkins al repositorio anterior y checkout | Verificado históricamente: `vialtros-checkou` descargó `Develop` de `Vialtros-ORG/Vialtros` con `github-creds` y terminó en `SUCCESS`; el nuevo repositorio debe validarse por separado. |
 | Credenciales necesarias | `github-creds` y `dockerhub-creds` están configuradas en Jenkins; nunca documentar sus valores |
 | Entorno preparado para el pipeline CI/CD | Verificado: desde Jenkins responden Docker Engine y Compose; el `Jenkinsfile` del proyecto se prueba en la tarea de pipeline relacionada |
 | Proveedor, recursos, instalación y configuración documentados | Documentados en este runbook; adjuntar capturas del proveedor y de la operación |

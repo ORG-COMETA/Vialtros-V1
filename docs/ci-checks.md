@@ -3,7 +3,7 @@
 ## Workflow `CI`
 
 `.github/workflows/ci.yml` se ejecuta en cada Pull Request, en pushes a
-`Develop`, `master` y `main`, y manualmente mediante `workflow_dispatch`.
+cualquier rama y manualmente mediante `workflow_dispatch`.
 
 | Job | Validaciones |
 | --- | --- |
@@ -14,15 +14,20 @@
 | README links | Comprueba los enlaces locales del `README.md`; no consulta enlaces externos. |
 | Markdown lint | Ejecuta markdownlint sobre archivos Markdown modificados. |
 
+No hay un job de lint para contrato OpenAPI: este repositorio no contiene una
+especificación OpenAPI normativa versionada. `docs/api.md` es documentación
+manual de los endpoints.
+
 El job de Compose detiene los servicios al terminar sin eliminar los volúmenes.
 La salida y los logs de cada job están disponibles en la pestaña **Actions** del
 Pull Request.
 
 ## Workflow SonarQube
 
-`.github/workflows/sonarqube.yml` analiza Pull Requests, pushes a `master` que
-modifiquen rutas incluidas en sus filtros, y permite ejecución manual. Usa
-SonarCloud y requiere el secreto `SONAR_TOKEN` configurado en GitHub Actions.
+`.github/workflows/sonarqube.yml` analiza Pull Requests, pushes a `Develop` y
+`master` que modifiquen rutas incluidas en sus filtros, y permite ejecución
+manual. Usa SonarCloud y requiere el secreto `SONAR_TOKEN` configurado en GitHub
+Actions.
 
 Este análisis es un workflow independiente del job `CI`; una integración
 externa de GitHub puede publicar checks adicionales que no se definen en este

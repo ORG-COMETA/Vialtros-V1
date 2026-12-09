@@ -18,8 +18,8 @@ infraestructura de Vialtros.
 Clona el repositorio y configura la identidad que Git usará en tus commits:
 
 ```bash
-git clone https://github.com/Vialtros-ORG/Vialtros.git
-cd Vialtros
+git clone https://github.com/ORG-COMETA/Vialtros-V1.git
+cd Vialtros-V1
 git config user.name "Tu Nombre"
 git config user.email "tu-correo@ejemplo.com"
 ```
@@ -124,7 +124,8 @@ en el repositorio. Al abrir el PR, selecciona `Develop` como rama de destino.
 
 ## Checks y validación
 
-El workflow **CI** se ejecuta en cada Pull Request. Incluye estos trabajos:
+El workflow **CI** se ejecuta en cada Pull Request y en los pushes a cualquier
+rama. Incluye estos trabajos:
 
 - **Backend:** construye la imagen Docker, ejecuta `python manage.py check`,
   ejecuta `python manage.py test` y verifica el arranque del servicio.
