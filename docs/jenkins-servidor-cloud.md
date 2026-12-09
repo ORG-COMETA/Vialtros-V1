@@ -1,9 +1,9 @@
 # Servidor cloud para Jenkins
 
-Documentación de aprovisionamiento y operación para los tickets
-[#58](https://github.com/Vialtros-ORG/Vialtros/issues/58) y
-[#59](https://github.com/Vialtros-ORG/Vialtros/issues/59). El servidor se
-aprovisionó en Hostinger después de que OCI Always Free no ofreciera capacidad
+Documentación de aprovisionamiento y operación de Jenkins para
+`ORG-COMETA/Vialtros-V1`. Las tareas #58 y #59 pertenecen al repositorio
+anterior y no tienen equivalentes con esos números en el repositorio nuevo.
+El servidor se aprovisionó en Hostinger después de que OCI Always Free no ofreciera capacidad
 para la forma Ampere A1 en la región de la cuenta. La VM A1 de OCI que se
 configuró durante el intento no se creó.
 
@@ -202,15 +202,17 @@ salidas que revelen credenciales antes de adjuntar capturas.
 
 ## Conexión con GitHub y pipeline
 
-El repositorio `Vialtros-ORG/Vialtros` es público, de modo que clonar por HTTPS
+El repositorio `ORG-COMETA/Vialtros-V1` es público, de modo que clonar por HTTPS
 no requiere un token de escritura. La conexión de red puede comprobarse desde el
 host o el contenedor con:
 
 ```bash
-git ls-remote https://github.com/Vialtros-ORG/Vialtros.git HEAD
+git ls-remote https://github.com/ORG-COMETA/Vialtros-V1.git HEAD
 ```
 
-El job de verificación `vialtros-checkou` completó correctamente el checkout de
+### Registro histórico del repositorio anterior
+
+El job de verificación `vialtros-checkou` registró un checkout correcto de
 `Develop` desde `Vialtros-ORG/Vialtros` usando la credencial Jenkins
 `github-creds`. El commit probado fue `1c318e593699e81472be820756d38f2a99ec2933`.
 En el mismo job, `docker version` respondió desde Jenkins con Docker Engine
@@ -219,36 +221,45 @@ v5.8.1. El resultado terminó en `Finished: SUCCESS`. Este fue un pipeline de
 verificación configurado en la interfaz; todavía no valida el `Jenkinsfile` del
 repositorio ni un build de las imágenes de Vialtros.
 
-Para ejecutar el `Jenkinsfile` del repositorio como job de CI, usa **Pipeline**
+Para ejecutar el `Jenkinsfile` de `ORG-COMETA/Vialtros-V1` como job de CI, usa **Pipeline**
 → **Pipeline script from SCM**:
 
 | Campo | Valor |
 | --- | --- |
 | SCM | Git |
-| Repository URL | `https://github.com/Vialtros-ORG/Vialtros.git` |
-| Credentials | `github-creds` en el job de verificación actual; el repositorio es público y permite checkout HTTPS sin credenciales |
-| Branch specifier | `*/task/58-servidor-cloud-jenkins` para esta PR |
+| Repository URL | `https://github.com/ORG-COMETA/Vialtros-V1.git` |
+| Credentials | No son necesarias para este repositorio público; si cambia a privado, usa una credencial de solo lectura de Jenkins. |
+| Branch specifier | `*/Develop` para la rama de integración; usa `*/<rama-publicada>` para probar otra rama |
 | Script Path | `Jenkinsfile` |
-| Poll SCM | `H/5 * * * *` mientras no exista un webhook entrante seguro |
+| Disparadores | Ninguno en la configuración actual; el job se ejecuta manualmente. Configura webhook o polling de SCM cuando se habilite la ejecución automática. |
 
-La rama `task/58-servidor-cloud-jenkins` ya está publicada en GitHub para esta
-PR. Jenkins requiere que la rama exista en el remoto y que el especificador use
-el patrón `*/<nombre-de-rama>`; después de integrar los cambios, cambia a
-`*/Develop`. Si el repositorio se vuelve privado, usa una credencial de lectura
-limitada, guardada en Jenkins Credentials. No almacenes tokens, contraseñas ni
-claves en el repositorio.
+Jenkins requiere que la rama exista en el remoto y que el especificador use el
+patrón `*/<nombre-de-rama>`. No almacenes tokens, contraseñas ni claves en el
+repositorio.
 
 ## Evidencias y estado de aceptación
 
-Según el registro y la salida de consola compartidos, se verificaron acceso SSH,
-Docker, Docker Compose, Jenkins en ejecución, acceso a la UI por túnel SSH,
-activación del plugin Docker Pipeline y un checkout exitoso de `Develop` desde
-GitHub. En Jenkins también se configuraron las credenciales `github-creds` y
-`dockerhub-creds`; no se incluyen sus valores. La salida `SUCCESS` corresponde
-al job de verificación manual, que comprobó el checkout y que Jenkins puede
-ejecutar Docker/Compose. No ejecutó el `Jenkinsfile` completo; ese pipeline se
-valida en las tareas de CI/CD relacionadas. Adjunta al ticket las capturas
-originales sin secretos.
+La configuración del controlador y la VPS se documentó y verificó en la tarea
+de aprovisionamiento. El 9 de diciembre de 2026 también se revisó el job
+[`Vialtros-CI`](https://jenkins.vialtros.tech/job/Vialtros-CI/): usa el repositorio
+actual, la rama `*/Develop`, el archivo `Jenkinsfile` y no requiere credenciales
+Git mientras el repositorio sea público. Los disparadores automáticos están
+desactivados; el build se inició manualmente.
+
+El build #4 confirmó el checkout de `Develop` desde
+`ORG-COMETA/Vialtros-V1` y construyó las dos imágenes. La primera ejecución de
+las pruebas detectó problemas al recuperar la imagen del backend y al compartir
+el reporte entre el controlador Jenkins y el daemon Docker. El build
+[#7](https://jenkins.vialtros.tech/job/Vialtros-CI/7/) validó la corrección en
+la rama `fix/20-jenkins-test-image-env`: ambas imágenes se construyeron, las 30
+pruebas del backend pasaron y Jenkins publicó el reporte JUnit. Después de esa
+prueba, la configuración del job quedó restaurada a `*/Develop`.
+
+Esta verificación cubre CI. El `Jenkinsfile` no despliega la aplicación, y no
+se comprobó aquí el destino de producción ni el estado del servicio de Vialtros
+en la VPS. No uses el resultado de Jenkins como evidencia de un despliegue
+exitoso. Adjunta al ticket capturas de la instancia y la consola de Jenkins sin
+secretos.
 
 | Criterio | Estado con la información disponible |
 | --- | --- |
@@ -256,19 +267,22 @@ originales sin secretos.
 | Docker y Docker Compose | Instalados y comprobados (`hello-world`, Docker Engine y Compose v5.8.1); adjuntar capturas |
 | Jenkins operativo y UI segura | HTTP redirige con 301; HTTPS `/login` devuelve 200 con TLS válido mediante Nginx |
 | Plugins Git, Docker y Pipeline | Checkout y job Pipeline comprobados; verifica la lista nominal tras instalar los plugins del manifiesto en el volumen actual |
-| Panel de administración | Asistente inicial reportado como completado; la página de acceso HTTPS responde, pero el inicio de sesión no se revalidó aquí |
-| Conexión de Jenkins al repositorio y checkout | Verificado: `vialtros-checkou` descargó `Develop` con `github-creds` y terminó en `SUCCESS` |
+| Panel de administración | Dashboard de Jenkins abierto tras iniciar sesión; no se registraron ni compartieron credenciales |
+| Job de Jenkins conectado al repositorio actual | Verificado: `Vialtros-CI` apunta a `ORG-COMETA/Vialtros-V1`, `*/Develop` y `Jenkinsfile`; el checkout de `Develop` se confirmó en el build #4. |
+| Pipeline CI del repositorio actual | Verificado en el build #7 de `fix/20-jenkins-test-image-env`: construyó backend y frontend, ejecutó 30 pruebas backend sin fallas y archivó `junit.xml`. |
+| Automatización de ejecuciones | Pendiente: los disparadores están desactivados; el build se inició manualmente. |
+| Despliegue de la aplicación en VPS | Pendiente de verificar por separado; este Jenkinsfile solo ejecuta CI y no tiene etapa de Delivery. |
 | Credenciales necesarias | `github-creds` y `dockerhub-creds` están configuradas en Jenkins; nunca documentar sus valores |
-| Entorno preparado para el pipeline CI/CD | Verificado: desde Jenkins responden Docker Engine y Compose; el `Jenkinsfile` del proyecto se prueba en la tarea de pipeline relacionada |
+| Entorno preparado para CI | Verificado: Jenkins puede ejecutar Docker Engine y Compose, y el pipeline del repositorio actual pasó en el build #7 |
 | Proveedor, recursos, instalación y configuración documentados | Documentados en este runbook; adjuntar capturas del proveedor y de la operación |
 
 Capturas recomendadas para el issue: resumen de instancia y recursos del VPS,
 `cat /etc/os-release`, `docker version`, `docker compose version`, salida de
 `docker ps` con nombres/IP ocultos, dashboard de Jenkins sin mostrar datos de
 usuario o contraseñas, URL HTTPS con certificado válido, plugins instalados y el
-Console Output del job `vialtros-checkou` con checkout de GitHub, versiones de
-Docker/Compose y `SUCCESS`. También adjunta la evidencia SSH/recursos y el panel
-del VPS. Guarda
+Console Output del job `Vialtros-CI` con el checkout del repositorio nuevo,
+builds de ambas imágenes, pruebas y reporte JUnit. También adjunta la evidencia
+SSH/recursos y el panel del VPS. Guarda
 las capturas fuera del repositorio y oculta direcciones IP y datos personales.
 
 ## Referencias

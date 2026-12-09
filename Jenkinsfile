@@ -1,13 +1,29 @@
+def imageNamesForBuild(sourceRevisionValue, buildNumber, buildTagValue, registryValue, namespaceValue) {
+    def sourceRevision = sourceRevisionValue ?: buildNumber ?: 'local'
+    def revisionTag = sourceRevision
+        .replaceAll('[^A-Za-z0-9_.-]', '-')
+        .take(12)
+    def buildTag = (buildTagValue ?: buildNumber ?: 'local')
+        .replaceAll('[^A-Za-z0-9_.-]', '-')
+        .take(32)
+    def imageTag = "${revisionTag}-${buildTag}"
+    def registry = (registryValue ?: '').trim().replaceAll('/+$', '')
+    def namespace = (namespaceValue ?: '').trim().replaceAll('/+$', '')
+    def imagePrefix = [registry, namespace].findAll { it }.join('/')
+    def qualifiedPrefix = imagePrefix ? "${imagePrefix}/" : ''
+
+    return [
+        backend: "${qualifiedPrefix}vialtros-backend:${imageTag}",
+        frontend: "${qualifiedPrefix}vialtros-frontend:${imageTag}"
+    ]
+}
+
 pipeline {
     agent any
 
     options {
         // El checkout se declara como una etapa explícita más abajo.
         skipDefaultCheckout()
-    }
-
-    environment {
-        BACKEND_IMAGE = "vialtros-backend-jenkins:${BUILD_NUMBER}"
     }
 
     stages {
@@ -21,15 +37,15 @@ pipeline {
         stage('Build') {
             steps {
                 script {
-                    def sourceRevision = env.GIT_COMMIT ?: env.BUILD_NUMBER ?: 'local'
-                    def imageTag = sourceRevision
-                        .replaceAll('[^A-Za-z0-9_.-]', '-')
-                        .take(12)
-                    def registry = (env.DOCKER_REGISTRY ?: '').trim().replaceAll('/+$', '')
-                    def namespace = (env.DOCKER_IMAGE_NAMESPACE ?: '').trim().replaceAll('/+$', '')
-                    def imagePrefix = [registry, namespace].findAll { it }.join('/')
-                    def backendImage = "${imagePrefix ? imagePrefix + '/' : ''}vialtros-backend:${imageTag}"
-                    def frontendImage = "${imagePrefix ? imagePrefix + '/' : ''}vialtros-frontend:${imageTag}"
+                    def images = imageNamesForBuild(
+                        env.GIT_COMMIT,
+                        env.BUILD_NUMBER,
+                        env.BUILD_TAG,
+                        env.DOCKER_REGISTRY,
+                        env.DOCKER_IMAGE_NAMESPACE
+                    )
+                    def backendImage = images.backend
+                    def frontendImage = images.frontend
 
                     def buildImages = {
                         withEnv([
@@ -48,6 +64,7 @@ pipeline {
                     }
 
                     def credentialsId = (env.DOCKER_CREDENTIALS_ID ?: '').trim()
+                    def registry = (env.DOCKER_REGISTRY ?: '').trim()
                     if (credentialsId && registry) {
                         withCredentials([
                             usernamePassword(
@@ -89,29 +106,38 @@ pipeline {
 
         stage('Test - Backend') {
             steps {
-                sh '''
-                    set -eu
+                script {
+                    def backendImage = imageNamesForBuild(
+                        env.GIT_COMMIT,
+                        env.BUILD_NUMBER,
+                        env.BUILD_TAG,
+                        env.DOCKER_REGISTRY,
+                        env.DOCKER_IMAGE_NAMESPACE
+                    ).backend
 
-                    rm -rf backend/test-reports
-                    mkdir -p backend/test-reports
-                    # El contenedor ejecuta como app y el bind mount conserva
-                    # el propietario del workspace de Jenkins.
-                    chmod 0777 backend/test-reports
-
-                    docker build -t "$BACKEND_IMAGE" ./backend
-
-                    docker run --rm \
-                        -e DJANGO_SECRET_KEY="jenkins-${BUILD_TAG:-build-${BUILD_NUMBER}}" \
-                        -e HOME=/tmp \
-                        -v "$PWD/backend/test-reports:/tmp/test-reports" \
-                        --entrypoint sh "$BACKEND_IMAGE" \
-                        -c '
+                    withEnv([
+                        "BACKEND_IMAGE=${backendImage}",
+                        "TEST_CONTAINER=vialtros-backend-test-${env.BUILD_NUMBER}"
+                    ]) {
+                        sh '''
                             set -eu
-                            umask 022
-                            test -w /tmp/test-reports
-                            python -m pip install --no-cache-dir --user unittest-xml-reporting==4.0.0
 
-                            cat > /tmp/ci_settings.py <<"PY"
+                            rm -rf backend/test-reports
+                            mkdir -p backend/test-reports
+                            docker rm --force "$TEST_CONTAINER" >/dev/null 2>&1 || true
+
+                            docker create --name "$TEST_CONTAINER" \
+                                -e DJANGO_SECRET_KEY="jenkins-${BUILD_TAG:-build-${BUILD_NUMBER}}" \
+                                -e HOME=/tmp \
+                                --entrypoint sh "$BACKEND_IMAGE" \
+                                -c '
+                                    set -eu
+                                    umask 022
+                                    mkdir -p /tmp/test-reports
+                                    test -w /tmp/test-reports
+                                    python -m pip install --no-cache-dir --user unittest-xml-reporting==4.0.0
+
+                                    cat > /tmp/ci_settings.py <<"PY"
 from core.settings import *
 
 TEST_RUNNER = "xmlrunner.extra.djangotestrunner.XMLTestRunner"
@@ -119,20 +145,38 @@ TEST_OUTPUT_DIR = "/tmp/test-reports"
 TEST_OUTPUT_FILE_NAME = "junit.xml"
 PY
 
-                            PYTHONPATH="/tmp:${PYTHONPATH:-}" \
-                                python manage.py test \
-                                --settings=ci_settings \
-                                --noinput \
-                                --verbosity=2
-                        '
-                '''
+                                    PYTHONPATH="/tmp:${PYTHONPATH:-}" \
+                                        python manage.py test \
+                                        --settings=ci_settings \
+                                        --noinput \
+                                        --verbosity=2
+                                '
+
+                            test_status=0
+                            docker start --attach "$TEST_CONTAINER" || test_status=$?
+                            docker cp "$TEST_CONTAINER:/tmp/test-reports/junit.xml" \
+                                backend/test-reports/junit.xml >/dev/null 2>&1 || true
+                            docker rm "$TEST_CONTAINER" >/dev/null 2>&1 || true
+                            exit "$test_status"
+                        '''
+                    }
+                }
             }
 
             post {
                 always {
                     sh 'chmod 0755 backend/test-reports >/dev/null 2>&1 || true'
-                    junit testResults: 'backend/test-reports/junit.xml', allowEmptyResults: false
-                    archiveArtifacts artifacts: 'backend/test-reports/junit.xml', fingerprint: true
+                    script {
+                        def report = 'backend/test-reports/junit.xml'
+                        if (fileExists(report)) {
+                            junit testResults: report, allowEmptyResults: false
+                            archiveArtifacts artifacts: report, fingerprint: true
+                        } else if (currentBuild.currentResult == 'SUCCESS') {
+                            error('Las pruebas terminaron sin generar el reporte JUnit esperado.')
+                        } else {
+                            echo 'No se publicó el reporte JUnit porque el comando de pruebas falló antes de generarlo.'
+                        }
+                    }
                 }
             }
         }
@@ -140,7 +184,25 @@ PY
 
     post {
         always {
-            sh 'docker image rm "$BACKEND_IMAGE" >/dev/null 2>&1 || true'
+            script {
+                def images = imageNamesForBuild(
+                    env.GIT_COMMIT,
+                    env.BUILD_NUMBER,
+                    env.BUILD_TAG,
+                    env.DOCKER_REGISTRY,
+                    env.DOCKER_IMAGE_NAMESPACE
+                )
+                withEnv([
+                    "BACKEND_IMAGE=${images.backend}",
+                    "FRONTEND_IMAGE=${images.frontend}"
+                ]) {
+                    sh '''
+                        for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
+                            docker image rm "$image" >/dev/null 2>&1 || true
+                        done
+                    '''
+                }
+            }
         }
     }
 }

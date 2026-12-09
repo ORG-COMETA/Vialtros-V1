@@ -47,8 +47,8 @@ stack con Docker Compose.
 Clona el repositorio y crea el archivo local de variables de entorno:
 
 ```bash
-git clone https://github.com/Vialtros-ORG/Vialtros.git
-cd Vialtros
+git clone https://github.com/ORG-COMETA/Vialtros-V1.git
+cd Vialtros-V1
 cp .env.example .env
 ```
 
@@ -221,7 +221,7 @@ Django. Los detalles de componentes y límites están en
 | [docs/frontend.md](docs/frontend.md) | Páginas, componentes y servicios del frontend |
 | [docs/mapas.md](docs/mapas.md) | Configuración de Google Maps, Routes y Mapbox |
 | [docs/ci-checks.md](docs/ci-checks.md) | Workflows y validaciones automáticas |
-| [docs/jenkins-pipeline.md](docs/jenkins-pipeline.md) | Jenkinsfile, configuración del job y etapa Checkout |
+| [docs/jenkins-pipeline.md](docs/jenkins-pipeline.md) | Etapas CI de Jenkins, pruebas backend y reporte JUnit |
 | [docs/jenkins-servidor-cloud.md](docs/jenkins-servidor-cloud.md) | Instalación de Jenkins, plugins, acceso HTTPS y conexión con GitHub |
 | [docs/despliegue.md](docs/despliegue.md) | Modos de ejecución y workflows de despliegue disponibles |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Ramas, commits, Pull Requests y revisión |
@@ -237,5 +237,5 @@ preparar la descripción.
 ## Proyecto y equipo
 
 Vialtros es un proyecto académico de gestión de rutas. Consulta el
-[repositorio en GitHub](https://github.com/Vialtros-ORG/Vialtros) y el
+[repositorio en GitHub](https://github.com/ORG-COMETA/Vialtros-V1) y el
 [tablero de Trello](https://trello.com/b/Uu3eBPav/vialtros).
