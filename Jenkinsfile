@@ -254,14 +254,6 @@ PY
                     def backendImage = readFile('.jenkins-backend-image').trim()
                     def frontendImage = readFile('.jenkins-frontend-image').trim()
 
-                    timeout(time: 30, unit: 'MINUTES') {
-                        input(
-                            message: "¿Desplegar ${sourceRevision.take(12)} en producción (vialtros.tech)?",
-                            ok: 'Desplegar',
-                            submitterParameter: 'DEPLOY_APPROVER'
-                        )
-                    }
-
                     withCredentials([
                         file(credentialsId: 'vialtros-production-env', variable: 'PROD_ENV_FILE')
                     ]) {

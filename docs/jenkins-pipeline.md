@@ -12,9 +12,8 @@ flowchart TD
     A["1. Checkout<br/>revisión asociada al build"] --> B["2. Build<br/>Django check + build React"]
     B --> C["3. Test<br/>backend Django + frontend Jest"]
     C --> D["4. Docker Build<br/>imágenes backend y frontend con tag SHA"]
-    D --> E{"5. Delivery<br/>solo master; aprobación manual"}
-    E -->|"aprobar"| F["Compose actualiza backend y frontend"]
-    E -->|"rechazar"| G["sin cambios en producción"]
+    D --> E["5. Delivery<br/>automático solo en master"]
+    E --> F["Compose actualiza backend y frontend"]
 ```
 
 | Fase | Qué ejecuta | Evidencia |
@@ -25,7 +24,7 @@ flowchart TD
 | Test · Backend | Ejecuta `python manage.py test` sobre la base de pruebas de Django y publica JUnit cuando se genera el reporte. | Conteo en consola y **Test Result** en Jenkins. |
 | Test · Frontend | Ejecuta `npm test -- --watchAll=false --passWithNoTests`. | Conteo de pruebas Jest en la consola. |
 | Docker Build | Construye `vialtros-backend:sha-<12 caracteres>` y `vialtros-frontend:sha-<12 caracteres>`, con etiquetas OCI de revisión. | Tags y etiquetas que identifican el SHA completo. |
-| Delivery · Production | Solo en `master`, solicita aprobación manual y actualiza backend/frontend con las imágenes ya construidas. No reinicia PostgreSQL. | Aprobador registrado, imágenes SHA y estado saludable de Compose. |
+| Delivery · Production | Solo en `master`, después de que build, pruebas e imágenes hayan pasado, actualiza backend/frontend automáticamente. No reinicia PostgreSQL. | Imágenes SHA y estado saludable de Compose. |
 
 En Vialtros no existe un Dockerfile propio para PostgreSQL: Compose usa la
 imagen oficial `postgres:16-alpine`. Por eso Jenkins construye dos imágenes de
@@ -99,8 +98,9 @@ WebSocket siguen apuntando a `localhost` o no usan HTTPS.
 El stage Delivery requiere la credencial Jenkins **Secret file** con el ID
 `vialtros-production-env`, cuyo contenido es el `.env` de producción. No guardes
 esa copia en Git ni la pegues en la consola del build. El archivo solo se
-inyecta durante Delivery. La aprobación manual se pide después de validar y
-construir las imágenes de `master`.
+inyecta durante Delivery. Al proteger `master` para aceptar solo PR revisadas y
+checks exitosos, Jenkins puede desplegar automáticamente al terminar las
+validaciones de esa rama.
 
 El manifiesto de plugins está en [`infra/jenkins/plugins.txt`](../infra/jenkins/plugins.txt).
 Un volumen `JENKINS_HOME` ya inicializado no instala automáticamente los plugins
@@ -127,10 +127,11 @@ Jenkins. Nunca pegues el secreto en el repositorio, en logs o en este documento.
 Desde Jenkins, ejecuta **Scan Multibranch Pipeline Now** y luego el build de
 `Develop`. La vista debe mostrar Checkout, los dos Build, los dos Test y Docker
 Build. Confirma JUnit cuando se genere, el conteo React y los tags en consola.
-El build de `master` añade Delivery y espera aprobación; rechazar o cancelar esa
-entrada no modifica producción. La primera ejecución de producción debe hacerse
-con una ventana breve de mantenimiento: Compose reemplaza backend/frontend y
-espera sus healthchecks antes de concluir.
+El build de `master` ejecuta Delivery automáticamente después de pasar las
+validaciones. La primera ejecución de producción debe hacerse con una ventana
+breve de mantenimiento: Compose reemplaza backend/frontend y espera sus
+healthchecks antes de concluir. Si Compose falla, Jenkins marca el build como
+fallido.
 
 ## Referencias
 
