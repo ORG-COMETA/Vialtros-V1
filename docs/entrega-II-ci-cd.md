@@ -30,11 +30,12 @@ PostgreSQL corre como `vialtros-postgres` y monta el volumen persistente
 volumen independiente `jenkins_home`. El checkout real está en `/opt/Vialtros`,
 pero todavía apunta al repositorio anterior `Vialtros-ORG/Vialtros`, rama
 `master`, revisión `e58eba3`; el nuevo repositorio aún no se ha desplegado allí.
-Git reportó además un archivo sin seguimiento con un espacio al final del
-nombre, `.env `; no se inspeccionó su contenido ni se debe borrar o renombrar
-hasta confirmar su función. La inspección encontró `.env` con modo `600`, y
-`.env.save` y `.env ` con modo `644`. Se corrigieron los tres modos a `600`;
-no se leyó ni registró el contenido.
+Git reportó además un archivo sin seguimiento cuyo nombre termina en un espacio
+ASCII, representado como `<.env␠>` para que el espacio sea visible. No se
+inspeccionó su contenido ni se debe borrar o renombrar hasta confirmar su
+función. La inspección encontró `.env` con modo `600`, y `.env.save` y
+`<.env␠>` con modo `644`. Se corrigieron los tres modos a `600`; no se leyó ni
+registró el contenido.
 
 La salida de `docker ps` mostró los puertos 3000, 5432 y 8000 publicados en
 todas las interfaces. El firewall de Hostinger fue revisado: acepta TCP 22, 80
