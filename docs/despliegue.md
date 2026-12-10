@@ -17,6 +17,29 @@ muestra los nodos, artefactos, puertos y conexiones definidos en
 `docker-compose.yml`. Los workflows de GitHub descritos abajo son alcances
 distintos: publicar el frontend en Pages no despliega la API ni PostgreSQL.
 
+## Estado comprobado de la VPS
+
+La auditoría del 10 de diciembre de 2026 confirmó que la aplicación activa usa
+Docker Compose en `/opt/Vialtros/docker-compose.yml`, proyecto Compose
+`vialtros`, PostgreSQL `vialtros-postgres` y volumen persistente
+`vialtros_postgres_data`. Nginx publica `vialtros.tech` y
+`dev.vialtros.tech`; Jenkins responde por `jenkins.vialtros.tech`. Apache está
+inactivo.
+
+El checkout activo todavía apunta a `https://github.com/Vialtros-ORG/Vialtros.git`
+en `master` (`e58eba3`). El clon de inspección del repositorio nuevo está en
+`/opt/Vialtros-V1` y corresponde a `Develop` (`38b9154`); no se ha desplegado.
+La configuración del clon se comprobó usando el `.env` actual sin mostrar sus
+valores. Para cualquier actualización, conserva `--project-name vialtros` y el
+volumen `vialtros_postgres_data`.
+
+Los puertos 3000, 5432 y 8000 estaban publicados en todas las interfaces. El
+firewall de Hostinger solo acepta 22, 80 y 443 y termina con `drop any`; el
+Compose del repositorio se ajusta para enlazar los puertos de aplicación a
+loopback, donde Nginx puede seguir conectándose. No ejecutes ese cambio en
+producción hasta integrar el código y coordinar la breve recreación de
+contenedores.
+
 ## Desarrollo manual
 
 También se pueden ejecutar Django y React por separado:
@@ -38,8 +61,18 @@ genérica para desplegar toda la plataforma en producción:
 | Workflow | Disparador | Alcance |
 | --- | --- | --- |
 | `.github/workflows/deploy.yml` | Push a `master` | Construye y publica el frontend en GitHub Pages; no despliega el backend. |
-| `.github/workflows/deploy-apache.yml` | Manual, producción (`workflow_dispatch`) | Actualiza el checkout de la VPS al repositorio nuevo y despliega `master`; requiere SSH, secretos y configuración externa. |
+| `.github/workflows/deploy-apache.yml` | Manual (`workflow_dispatch`) | Workflow heredado para Apache/systemd; no corresponde al runtime Compose/Nginx auditado y no debe usarse para esta VPS. |
 | `.github/workflows/backend.yml` | Workflow reutilizable (`workflow_call`) | Validación de build, checks, pruebas y arranque del contenedor backend; no es un workflow de publicación. |
+
+La rama de trabajo actualiza el pipeline Jenkins con Build, Test, Docker Build
+y Delivery con aprobación manual para `master`. La VPS ya está desplegada con
+Compose, pero el checkout activo es el repositorio anterior; primero se debe
+integrar y validar el código del repositorio nuevo. Antes de habilitar Delivery,
+configura en Jenkins la credencial Secret file `vialtros-production-env` con el
+`.env` de producción. El stage usa el proyecto existente `vialtros`, verifica
+el volumen y la red, y actualiza solo backend/frontend con `--no-deps`.
+`deploy-apache.yml` queda como documentación de un flujo heredado, no como
+mecanismo de publicación vigente.
 
 ### Recorrido del despliegue manual actual
 
@@ -78,7 +111,12 @@ secretos del ambiente de destino. Verifica esos requisitos y el workflow de
 despliegue antes de usarlo; no presupongas que se aprovisiona una plataforma
 completa automáticamente.
 
-### Migrar el checkout de la VPS al repositorio nuevo
+### Flujo Apache heredado (no usar en la VPS actual)
+
+> La siguiente descripción corresponde a `deploy-apache.yml`, pero la VPS
+> actual no usa Apache/systemd ni el checkout `/var/www/ds1/Vialtros`. El
+> servidor usa Nginx, Compose y `/opt/Vialtros`. No ejecutes este workflow como
+> migración del entorno activo.
 
 `.github/workflows/deploy-apache.yml` actualiza el checkout existente en
 `/var/www/ds1/Vialtros` para usar

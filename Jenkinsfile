@@ -1,94 +1,137 @@
+def workspaceMountSpec() {
+    def mountSpec = sh(
+        label: 'Locate Jenkins workspace volume',
+        returnStdout: true,
+        script: '''
+            set -eu
+            docker inspect "$HOSTNAME" --format '{{range .Mounts}}{{if eq .Destination "/var/jenkins_home"}}type={{.Type}},source={{if eq .Type "volume"}}{{.Name}}{{else}}{{.Source}}{{end}},target=/var/jenkins_home{{end}}{{end}}'
+        '''.stripIndent()
+    ).trim()
+
+    if (!mountSpec.startsWith('type=')) {
+        error('No se encontró el montaje de /var/jenkins_home del contenedor Jenkins.')
+    }
+
+    return mountSpec
+}
+
+def runWorkspaceContainer(String image, String directory, String command, List<String> envNames = []) {
+    def envArgs = envNames.collect { "-e ${it}" }.join(' ')
+    def workspaceDirectory = "${env.WORKSPACE}/${directory}"
+
+    withEnv([
+        "RUNNER_IMAGE=${image}",
+        "RUNNER_MOUNT=${env.JENKINS_WORKSPACE_MOUNT}",
+        "RUNNER_WORKDIR=${workspaceDirectory}",
+        "RUNNER_ENV_ARGS=${envArgs}",
+        "RUNNER_COMMAND=${command}"
+    ]) {
+        sh(
+            label: "Run ${image} in the Jenkins workspace",
+            script: '''
+                set -eu
+                docker run --rm \
+                    --user "$(id -u):$(id -g)" \
+                    --mount "$RUNNER_MOUNT" \
+                    --workdir "$RUNNER_WORKDIR" \
+                    -e HOME=/tmp \
+                    -e PIP_CACHE_DIR=/var/jenkins_home/.cache/pip \
+                    -e npm_config_cache=/var/jenkins_home/.cache/npm \
+                    $RUNNER_ENV_ARGS \
+                    "$RUNNER_IMAGE" sh -ec "$RUNNER_COMMAND"
+            '''.stripIndent()
+        )
+    }
+}
+
 pipeline {
     agent any
 
     options {
-        // El checkout se declara como una etapa explícita más abajo.
         skipDefaultCheckout()
+        disableConcurrentBuilds()
+        timestamps()
+        timeout(time: 60, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
     }
 
     environment {
         BACKEND_IMAGE = ''
         FRONTEND_IMAGE = ''
+        SOURCE_SHA = ''
+        JENKINS_WORKSPACE_MOUNT = ''
     }
 
     stages {
         stage('Checkout') {
             steps {
-                // Usa el repositorio y la revisión configurados en el job.
                 checkout scm
+                script {
+                    env.SOURCE_SHA = sh(
+                        label: 'Identify source revision',
+                        returnStdout: true,
+                        script: 'git rev-parse HEAD'
+                    ).trim()
+                    env.JENKINS_WORKSPACE_MOUNT = workspaceMountSpec()
+                    echo "Revisión: ${env.SOURCE_SHA}"
+                }
+                sh 'docker version'
             }
         }
 
-        stage('Build') {
+        stage('Build - Backend') {
+            steps {
+                withEnv(["DJANGO_SECRET_KEY=jenkins-${env.BUILD_TAG ?: env.BUILD_NUMBER}"]) {
+                    runWorkspaceContainer(
+                        'python:3.14-slim',
+                        'backend',
+                        '''
+                            python -m pip install --require-hashes -r requirements.lock
+                            python manage.py check
+                        '''.stripIndent(),
+                        ['DJANGO_SECRET_KEY']
+                    )
+                }
+            }
+        }
+
+        stage('Build - Frontend') {
             steps {
                 script {
-                    def sourceRevision = env.GIT_COMMIT ?: env.BUILD_NUMBER ?: 'local'
-                    def revisionTag = sourceRevision
-                        .replaceAll('[^A-Za-z0-9_.-]', '-')
-                        .take(12)
-                    def buildTag = (env.BUILD_TAG ?: env.BUILD_NUMBER ?: 'local')
-                        .replaceAll('[^A-Za-z0-9_.-]', '-')
-                        .take(32)
-                    def imageTag = "${revisionTag}-${buildTag}"
-                    def registry = (env.DOCKER_REGISTRY ?: '').trim().replaceAll('/+$', '')
-                    def namespace = (env.DOCKER_IMAGE_NAMESPACE ?: '').trim().replaceAll('/+$', '')
-                    def imagePrefix = [registry, namespace].findAll { it }.join('/')
-                    def backendImage = "${imagePrefix ? imagePrefix + '/' : ''}vialtros-backend:${imageTag}"
-                    def frontendImage = "${imagePrefix ? imagePrefix + '/' : ''}vialtros-frontend:${imageTag}"
-                    env.BACKEND_IMAGE = backendImage
-                    env.FRONTEND_IMAGE = frontendImage
+                    def apiUrl = env.REACT_APP_API_URL ?: 'http://localhost:8000/api'
+                    def wsUrl = env.REACT_APP_WS_URL ?: 'ws://localhost:8000/ws'
+                    def isProduction = env.BRANCH_NAME == 'master'
 
-                    def buildImages = {
-                        withEnv([
-                            "BACKEND_IMAGE=${backendImage}",
-                            "FRONTEND_IMAGE=${frontendImage}"
-                        ]) {
-                            sh(
-                                label: 'Build backend',
-                                script: 'docker build --tag "$BACKEND_IMAGE" ./backend'
-                            )
-                            sh(
-                                label: 'Build frontend',
-                                script: 'docker build --tag "$FRONTEND_IMAGE" ./frontend'
-                            )
-                        }
+                    if (isProduction && (!apiUrl.startsWith('https://') || !wsUrl.startsWith('wss://'))) {
+                        error('Configura REACT_APP_API_URL=https://... y REACT_APP_WS_URL=wss://... en Jenkins antes de construir master.')
                     }
 
-                    def credentialsId = (env.DOCKER_CREDENTIALS_ID ?: '').trim()
-                    if (credentialsId && registry) {
-                        withCredentials([
-                            usernamePassword(
-                                credentialsId: credentialsId,
-                                usernameVariable: 'DOCKER_USERNAME',
-                                passwordVariable: 'DOCKER_PASSWORD'
-                            )
-                        ]) {
-                            try {
-                                sh(
-                                    label: 'Authenticate Docker registry',
-                                    script: '''
-                                        set +x
-                                        printf '%s' "$DOCKER_PASSWORD" | \
-                                            docker login "$DOCKER_REGISTRY" \
-                                            --username "$DOCKER_USERNAME" \
-                                            --password-stdin
-                                    '''.stripIndent()
-                                )
-                                buildImages()
-                            } finally {
-                                sh(
-                                    label: 'Logout from Docker registry',
-                                    script: 'docker logout "$DOCKER_REGISTRY" >/dev/null 2>&1 || true'
-                                )
-                            }
-                        }
-                    } else if (credentialsId || registry) {
-                        error(
-                            'Configura DOCKER_CREDENTIALS_ID y DOCKER_REGISTRY juntos ' +
-                            'para autenticar el registro Docker.'
+                    withEnv([
+                        'CI=false',
+                        "REACT_APP_API_URL=${apiUrl}",
+                        "REACT_APP_WS_URL=${wsUrl}",
+                        "REACT_APP_GOOGLE_MAPS_API_KEY=${env.REACT_APP_GOOGLE_MAPS_API_KEY ?: ''}",
+                        "REACT_APP_GOOGLE_MAPS_MAP_ID=${env.REACT_APP_GOOGLE_MAPS_MAP_ID ?: ''}",
+                        "REACT_APP_GOOGLE_ROUTES_API_KEY=${env.REACT_APP_GOOGLE_ROUTES_API_KEY ?: ''}",
+                        "REACT_APP_MAPBOX_TOKEN=${env.REACT_APP_MAPBOX_TOKEN ?: ''}"
+                    ]) {
+                        runWorkspaceContainer(
+                            'node:22-bookworm',
+                            'frontend',
+                            '''
+                                npm ci --ignore-scripts
+                                npm run build
+                            '''.stripIndent(),
+                            [
+                                'CI',
+                                'REACT_APP_API_URL',
+                                'REACT_APP_WS_URL',
+                                'REACT_APP_GOOGLE_MAPS_API_KEY',
+                                'REACT_APP_GOOGLE_MAPS_MAP_ID',
+                                'REACT_APP_GOOGLE_ROUTES_API_KEY',
+                                'REACT_APP_MAPBOX_TOKEN'
+                            ]
                         )
-                    } else {
-                        buildImages()
                     }
                 }
             }
@@ -96,62 +139,170 @@ pipeline {
 
         stage('Test - Backend') {
             steps {
-                sh '''
-                    set -eu
+                script {
+                    sh 'rm -rf backend/test-reports && mkdir -p backend/test-reports && chmod 0775 backend/test-reports'
+                    withEnv([
+                        "DJANGO_SECRET_KEY=jenkins-${env.BUILD_TAG ?: env.BUILD_NUMBER}",
+                        "JENKINS_JUNIT_DIR=${env.WORKSPACE}/backend/test-reports",
+                        'PYTHONUSERBASE=/tmp/python-user'
+                    ]) {
+                        runWorkspaceContainer(
+                            'python:3.14-slim',
+                            'backend',
+                            '''
+                                set -eu
+                                python -m pip install --require-hashes -r requirements.lock
+                                python -m pip install --user unittest-xml-reporting==4.0.0
 
-                    rm -rf backend/test-reports
-                    mkdir -p backend/test-reports
-                    # El contenedor ejecuta como app y el bind mount conserva
-                    # el propietario del workspace de Jenkins.
-                    chmod 0777 backend/test-reports
-
-                    docker run --rm \
-                        -e DJANGO_SECRET_KEY="jenkins-${BUILD_TAG:-build-${BUILD_NUMBER}}" \
-                        -e HOME=/tmp \
-                        -v "$PWD/backend/test-reports:/tmp/test-reports" \
-                        --entrypoint sh "$BACKEND_IMAGE" \
-                        -c '
-                            set -eu
-                            umask 022
-                            test -w /tmp/test-reports
-                            python -m pip install --no-cache-dir --user unittest-xml-reporting==4.0.0
-
-                            cat > /tmp/ci_settings.py <<"PY"
+                                cat > /tmp/ci_settings.py <<"PY"
 from core.settings import *
+import os
 
 TEST_RUNNER = "xmlrunner.extra.djangotestrunner.XMLTestRunner"
-TEST_OUTPUT_DIR = "/tmp/test-reports"
+TEST_OUTPUT_DIR = os.environ["JENKINS_JUNIT_DIR"]
 TEST_OUTPUT_FILE_NAME = "junit.xml"
 PY
 
-                            PYTHONPATH="/tmp:${PYTHONPATH:-}" \
-                                python manage.py test \
-                                --settings=ci_settings \
-                                --noinput \
-                                --verbosity=2
-                        '
-                '''
+                                PYTHONPATH="/tmp:${PYTHONPATH:-}" \
+                                    python manage.py test \
+                                    --settings=ci_settings \
+                                    --noinput \
+                                    --verbosity=2
+                            '''.stripIndent(),
+                            ['DJANGO_SECRET_KEY', 'JENKINS_JUNIT_DIR', 'PYTHONUSERBASE']
+                        )
+                    }
+                }
             }
 
             post {
                 always {
-                    sh 'chmod 0755 backend/test-reports >/dev/null 2>&1 || true'
                     junit testResults: 'backend/test-reports/junit.xml', allowEmptyResults: false
-                    archiveArtifacts artifacts: 'backend/test-reports/junit.xml', fingerprint: true
                 }
+            }
+        }
+
+        stage('Test - Frontend') {
+            steps {
+                withEnv(['CI=true']) {
+                    runWorkspaceContainer(
+                        'node:22-bookworm',
+                        'frontend',
+                        'npm test -- --watchAll=false --passWithNoTests',
+                        ['CI']
+                    )
+                }
+            }
+        }
+
+        stage('Docker Build') {
+            steps {
+                script {
+                    if (!(env.SOURCE_SHA ==~ /^[0-9a-f]{40}$/)) {
+                        error('Checkout no proporcionó un SHA Git válido para etiquetar las imágenes.')
+                    }
+
+                    def imageTag = "sha-${env.SOURCE_SHA.take(12)}"
+                    env.BACKEND_IMAGE = "vialtros-backend:${imageTag}"
+                    env.FRONTEND_IMAGE = "vialtros-frontend:${imageTag}"
+
+                    withEnv([
+                        "BACKEND_IMAGE=${env.BACKEND_IMAGE}",
+                        "FRONTEND_IMAGE=${env.FRONTEND_IMAGE}",
+                        "IMAGE_REVISION=${env.SOURCE_SHA}"
+                    ]) {
+                        sh(
+                            label: 'Build immutable application images',
+                            script: '''
+                                set -eu
+                                docker build \
+                                    --label "org.opencontainers.image.revision=$IMAGE_REVISION" \
+                                    --label "org.opencontainers.image.source=https://github.com/ORG-COMETA/Vialtros-V1" \
+                                    --tag "$BACKEND_IMAGE" ./backend
+                                docker build \
+                                    --file frontend/Dockerfile.runtime \
+                                    --label "org.opencontainers.image.revision=$IMAGE_REVISION" \
+                                    --label "org.opencontainers.image.source=https://github.com/ORG-COMETA/Vialtros-V1" \
+                                    --tag "$FRONTEND_IMAGE" ./frontend
+                            '''.stripIndent()
+                        )
+                    }
+
+                    echo "Imágenes listas: ${env.BACKEND_IMAGE} y ${env.FRONTEND_IMAGE}"
+                }
+            }
+        }
+
+        stage('Delivery - Production') {
+            when {
+                beforeAgent true
+                branch 'master'
+            }
+            steps {
+                timeout(time: 30, unit: 'MINUTES') {
+                    input(
+                        message: "¿Desplegar ${env.SOURCE_SHA.take(12)} en producción (vialtros.tech)?",
+                        ok: 'Desplegar',
+                        submitterParameter: 'DEPLOY_APPROVER'
+                    )
+                }
+
+                withCredentials([
+                    file(credentialsId: 'vialtros-production-env', variable: 'PROD_ENV_FILE')
+                ]) {
+                    withEnv([
+                        "BACKEND_IMAGE=${env.BACKEND_IMAGE}",
+                        "FRONTEND_IMAGE=${env.FRONTEND_IMAGE}"
+                    ]) {
+                        sh(
+                            label: 'Deploy tested images with Compose',
+                            script: '''
+                                set -eu
+
+                                docker volume inspect vialtros_postgres_data >/dev/null
+                                docker network inspect vialtros_vialtros-network >/dev/null
+                                test "$(docker inspect --format '{{.State.Health.Status}}' vialtros-postgres)" = healthy
+
+                                docker compose \
+                                    --project-name vialtros \
+                                    --file docker-compose.yml \
+                                    --env-file "$PROD_ENV_FILE" \
+                                    config --quiet
+
+                                docker compose \
+                                    --project-name vialtros \
+                                    --file docker-compose.yml \
+                                    --env-file "$PROD_ENV_FILE" \
+                                    up --detach --no-deps --wait --wait-timeout 300 backend frontend
+
+                                docker compose \
+                                    --project-name vialtros \
+                                    --file docker-compose.yml \
+                                    --env-file "$PROD_ENV_FILE" \
+                                    ps backend frontend
+                            '''.stripIndent()
+                        )
+                    }
+                }
+
+                echo "Desplegado ${env.SOURCE_SHA} en producción."
             }
         }
     }
 
     post {
         always {
-            sh '''
-                for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
-                    if [ -n "$image" ]; then
-                        docker image rm "$image" >/dev/null 2>&1 || true
-                    fi
-                done
-            '''
+            script {
+                if (env.BRANCH_NAME != 'master') {
+                    sh '''
+                        for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
+                            if [ -n "$image" ]; then
+                                docker image rm "$image" >/dev/null 2>&1 || true
+                            fi
+                        done
+                    '''
+                }
+            }
         }
     }
 }
