@@ -11,41 +11,33 @@ Jenkins o en la VPS.
 | --- | --- | --- |
 | Servidor Jenkins instalado y accesible | [Guía del servidor](jenkins-servidor-cloud.md); la sesión de Jenkins se verificó previamente. | Verificar nuevamente al preparar la demostración. |
 | Conexión al repositorio nuevo | Multibranch Jenkins conectado a `ORG-COMETA/Vialtros-V1`; CI de GitHub está versionado en `.github/workflows/`. | Jenkins clonó y ejecutó `master` manualmente; falta confirmar que el webhook dispare builds al recibir cambios. |
-| Pipeline reproducible | [`Jenkinsfile`](../Jenkinsfile) versionado con Checkout, Build, Test, Docker Build y Delivery automático en `master` después de las validaciones. | El build de Jenkins en `master` pasó hasta Docker Build; el Delivery automático se comprobará después de integrar esta actualización. |
+| Pipeline reproducible | [`Jenkinsfile`](../Jenkinsfile) versionado con Checkout, Build, Test, Docker Build y Delivery automático por rama: `Develop` a staging y `master` a producción. | El build de `master` pasó hasta Docker Build; falta validar la nueva ruta de staging y una entrega automática completa. |
 | Pruebas automatizadas | Jenkins ejecuta Django y React; GitHub Actions ejecuta backend, frontend y Compose con PostgreSQL. | En el build de `master` se aprobaron 30 pruebas Django y 159 pruebas Jest. |
 | Construcción de imágenes | Jenkins etiqueta backend y frontend con el SHA del commit. | En el build de `master` se construyeron ambas imágenes con la etiqueta `sha-8ebb64a88d91`. |
-| Entrega con Docker Compose en la VPS | Compose ejecuta la aplicación y PostgreSQL detrás de Nginx; se identificó el volumen persistente. | El Jenkinsfile usa `--no-deps` para no reiniciar PostgreSQL; se agregó la credencial requerida y falta confirmar una ejecución automática exitosa. La VPS sigue en el repositorio anterior hasta completar esa validación. |
+| Entrega con Docker Compose en la VPS | Compose debe ejecutar staging y producción con bases aisladas detrás de Nginx. | Producción está saludable en `vialtros`; se agregó su credencial Jenkins. Falta crear el stack/volumen staging, enrutar `dev.vialtros.tech` a puertos propios y validar ambas entregas. |
 | Manual técnico y demostración | Guías Jenkins, Compose y despliegue; este control de criterios. | Manual actualizado; faltan captura y demostración del pipeline y entrega final. |
 
 ### Auditoría de la VPS (10 de diciembre de 2026)
 
-La revisión de solo lectura confirmó Ubuntu 24.04.5 en `srv2243002`, con 7.8
-GiB de RAM y 86 GiB disponibles en disco. Docker Compose mantiene el proyecto
-`vialtros` desde `/opt/Vialtros/docker-compose.yml`; Nginx atiende
-`vialtros.tech`, `dev.vialtros.tech` y `jenkins.vialtros.tech`. Apache está
-inactivo.
+La auditoría de solo lectura confirmó Ubuntu 24.04.5 en `srv2243002`, con 7.8
+GiB de RAM y 83 GiB disponibles en disco. `docker compose ls` muestra un solo
+proyecto, `vialtros`, con configuración asociada al checkout de Jenkins y a
+`/opt/Vialtros/docker-compose.yml`. Frontend y backend estaban saludables en
+`127.0.0.1:3000` y `127.0.0.1:8000`; PostgreSQL estaba saludable con el volumen
+persistente `vialtros_postgres_data`. Jenkins usa el volumen independiente
+`jenkins_home`.
 
-PostgreSQL corre como `vialtros-postgres` y monta el volumen persistente
-`vialtros_postgres_data` en `/var/lib/postgresql/data`. Jenkins mantiene su
-volumen independiente `jenkins_home`. El checkout real está en `/opt/Vialtros`,
-pero todavía apunta al repositorio anterior `Vialtros-ORG/Vialtros`, rama
-`master`, revisión `e58eba3`; el nuevo repositorio aún no se ha desplegado allí.
-Git reportó además un archivo sin seguimiento cuyo nombre termina en un espacio
-ASCII, representado como `<.env␠>` para que el espacio sea visible. No se
-inspeccionó su contenido ni se debe borrar o renombrar hasta confirmar su
-función. La inspección encontró `.env` con modo `600`, y `.env.save` y
-`<.env␠>` con modo `644`. Se corrigieron los tres modos a `600`; no se leyó ni
-registró el contenido.
+Nginx enruta `vialtros.tech` a frontend `127.0.0.1:3000` y API/WebSocket
+`127.0.0.1:8000`. `dev.vialtros.tech` solo tiene proxy `/` a
+`127.0.0.1:3000`, por lo que actualmente sirve la misma aplicación de
+producción y no tiene rutas propias de API/WebSocket. No existe todavía un
+proyecto Compose ni volumen de staging.
 
-La salida de `docker ps` mostró los puertos 3000, 5432 y 8000 publicados en
-todas las interfaces. El firewall de Hostinger fue revisado: acepta TCP 22, 80
-y 443, y termina con una regla `drop any`; por tanto, no autoriza esos tres
-puertos de Docker desde Internet. UFW también permite solo 22, 80 y 443, pero
-Docker puede desviar el tráfico publicado antes de las reglas normales de
-UFW. Se limitarán los puertos de aplicación a loopback como defensa en
-profundidad. Antes de recrear contenedores, conserva el proyecto Compose
-`vialtros` y el volumen `vialtros_postgres_data`; no uses `down -v` ni elimines
-el volumen.
+La auditoría detectó PostgreSQL escuchando en `0.0.0.0:5432` y `[::]:5432`,
+aunque Hostinger filtra puertos entrantes distintos de 22, 80 y 443. Debe
+restringirse a loopback en una intervención controlada; no cambies el volumen
+`vialtros_postgres_data`, no ejecutes `docker compose down -v` y no reinicies la
+base de producción para crear staging.
 
 El enunciado separa explícitamente Docker Build y Delivery. Una ejecución de
 GitHub Actions que pruebe Compose en un runner efímero no sustituye la evidencia
@@ -60,9 +52,9 @@ La secuencia prevista en esta rama es:
 3. Pruebas Django y React; el reporte JUnit del backend se publica en Jenkins.
 4. Construcción de las imágenes `vialtros-backend:sha-<commit>` y
    `vialtros-frontend:sha-<commit>`.
-5. Delivery automático en `master` una vez pasen las pruebas y se construyan las
-   imágenes. GitHub debe proteger `master` y exigir PR revisada y checks verdes;
-   Compose actualiza backend/frontend sin reiniciar PostgreSQL.
+5. Delivery automático después de las validaciones: `Develop` actualiza el
+   proyecto aislado `vialtros-staging`, mientras `master` actualiza producción
+   `vialtros`. GitHub debe proteger ambas ramas con PR y checks verdes.
 
 GitHub Actions sigue validando Pull Requests y pushes. Jenkins no debe construir
 código de Pull Requests de forks porque su Docker Engine está conectado al
@@ -103,9 +95,12 @@ En Jenkins se deberá:
    builds de las ramas configuradas.
 4. Crear `vialtros-production-env` como credencial **Secret file** con el `.env`
    de producción. No pegarlo en el repositorio ni en el chat.
-5. Proteger `master` para que solo reciba cambios aprobados por PR y con checks
-   exitosos. Jenkins ejecutará Compose automáticamente al validar esa rama;
-   observar la primera actualización y confirmar la salud de los servicios.
+5. Crear `vialtros-staging-env` como credencial **Secret file** a partir de
+   [`vialtros-staging.env.example`](vialtros-staging.env.example), generando
+   secretos distintos a producción.
+6. Proteger `Develop` y `master` con PR y checks exitosos. Jenkins entrega
+   automáticamente `Develop` a staging y `master` a producción; confirmar las
+   rutas Nginx y la salud antes de considerar completa la primera entrega.
 
 En GitHub se deberá proteger `Develop` y `master`, exigir los checks de GitHub
 Actions y aprobar cambios a `master` antes de que Jenkins pueda solicitar el
@@ -114,11 +109,12 @@ despliegue.
 ## Evidencias para la entrega
 
 - Jenkins con el Multibranch Pipeline conectado al repositorio nuevo.
-- Build de `Develop` mostrando Checkout, Build, Test y Docker Build en verde.
+- Build de `Develop` mostrando Checkout, Build, Test, Docker Build y Delivery a
+  `vialtros-staging` en verde.
 - JUnit de Django y resumen de pruebas de React en Jenkins.
 - Etiquetas de las dos imágenes que incluyen el SHA del commit.
-- Ejecución exitosa automática del stage Delivery y `docker compose ps`
-  saludable en la VPS, sin modificar ni borrar el volumen PostgreSQL existente.
+- Ejecuciones exitosas de Delivery en ambos proyectos y `docker compose ps`
+  saludable en la VPS; el volumen de producción debe permanecer intacto.
 - Aplicación HTTPS abierta, con respuesta de API y una comprobación de
   WebSocket si se usa tracking en tiempo real.
 - Captura sin secretos ni datos personales para el informe.

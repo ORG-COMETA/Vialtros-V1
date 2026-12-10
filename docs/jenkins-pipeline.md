@@ -12,31 +12,36 @@ flowchart TD
     A["1. Checkout<br/>revisión asociada al build"] --> B["2. Build<br/>Django check + build React"]
     B --> C["3. Test<br/>backend Django + frontend Jest"]
     C --> D["4. Docker Build<br/>imágenes backend y frontend con tag SHA"]
-    D --> E["5. Delivery<br/>automático solo en master"]
-    E --> F["Compose actualiza backend y frontend"]
+    D --> S{"Rama validada"}
+    S -->|"Develop"| E["5. Delivery staging<br/>proyecto vialtros-staging"]
+    S -->|"master"| P["5. Delivery producción<br/>proyecto vialtros"]
 ```
 
 | Fase | Qué ejecuta | Evidencia |
 | --- | --- | --- |
 | Checkout | Clona la revisión del job, registra el SHA y comprueba Docker Engine. | SHA en la consola de Jenkins. |
 | Build · Backend | Instala las dependencias de `backend/requirements.lock` con hash y ejecuta `python manage.py check`. | Salida de `pip` y resultado del system check. |
-| Build · Frontend | Ejecuta `npm ci --ignore-scripts` y `npm run build` con Node.js 22. | Resultado de compilación de React. |
+| Build · Frontend | Ejecuta `npm ci --ignore-scripts` y `npm run build` con Node.js 22; usa URLs HTTPS de staging en `Develop` y de producción en `master`. | Resultado de compilación de React para el entorno de la rama. |
 | Test · Backend | Ejecuta `python manage.py test` sobre la base de pruebas de Django y publica JUnit cuando se genera el reporte. | Conteo en consola y **Test Result** en Jenkins. |
 | Test · Frontend | Ejecuta `npm test -- --watchAll=false --passWithNoTests`. | Conteo de pruebas Jest en la consola. |
 | Docker Build | Construye `vialtros-backend:sha-<12 caracteres>` y `vialtros-frontend:sha-<12 caracteres>`, con etiquetas OCI de revisión. | Tags y etiquetas que identifican el SHA completo. |
-| Delivery · Production | Solo en `master`, después de que build, pruebas e imágenes hayan pasado, actualiza backend/frontend automáticamente. No reinicia PostgreSQL. | Imágenes SHA y estado saludable de Compose. |
+| Delivery · Staging | Solo en `Develop`, inicia o actualiza el proyecto Compose `vialtros-staging`, incluida su base de datos aislada. | Servicios saludables, volumen y red propios del proyecto. |
+| Delivery · Production | Solo en `master`, después de que build, pruebas e imágenes hayan pasado, actualiza backend/frontend automáticamente. No reinicia PostgreSQL. | Imágenes SHA y estado saludable de Compose `vialtros`. |
 
 En Vialtros no existe un Dockerfile propio para PostgreSQL: Compose usa la
-imagen oficial `postgres:16-alpine`. Por eso Jenkins construye dos imágenes de
-la aplicación, no una tercera imagen de base de datos. La entrega usa el proyecto
-Compose `vialtros`, la red `vialtros_vialtros-network` y verifica que existe el
-volumen `vialtros_postgres_data`. `up --no-deps` actualiza únicamente backend y
-frontend; el servicio de base de datos y su volumen quedan fuera de la operación.
+imagen oficial `postgres:16-alpine`. Jenkins construye las dos imágenes de la
+aplicación, no una tercera imagen de base de datos. Producción conserva el
+proyecto `vialtros` y el volumen `vialtros_postgres_data`; solo actualiza
+backend/frontend con `up --no-deps`. Staging usa `vialtros-staging`, por lo que
+Compose crea la red `vialtros-staging_vialtros-network` y el volumen
+`vialtros-staging_postgres_data`. La base de staging se inicializa y migra por
+separado; no lee ni modifica datos de producción.
 
-El frontend de producción requiere `REACT_APP_API_URL` con `https://` y
-`REACT_APP_WS_URL` con `wss://`. Para pruebas de ramas se permiten los valores
-locales predeterminados. Las claves de Maps/Mapbox se pueden configurar como
-variables del job; se compilan en el frontend y son visibles desde el navegador.
+El frontend de `master` compila con `https://vialtros.tech/api` y
+`wss://vialtros.tech/ws`; `Develop` compila con `https://dev.vialtros.tech/api`
+y `wss://dev.vialtros.tech/ws`. Otras ramas usan las URL locales de prueba.
+Las claves de Maps/Mapbox se pueden configurar como variables del job; se
+compilan en el frontend y son visibles desde el navegador.
 
 ## Cómo ejecutan herramientas las etapas
 
@@ -80,7 +85,7 @@ en ese controlador. Las pruebas de PR continúan en GitHub Actions. Protege
 `Develop` y `master` para que Jenkins solo construya código revisado.
 
 En **Manage Jenkins → System → Global properties → Environment variables**
-configura las URL públicas que Nginx enruta en la VPS auditada:
+configura las URL públicas de producción:
 
 | Nombre | Valor requerido para producción |
 | --- | --- |
@@ -95,12 +100,15 @@ No copies credenciales de base de datos ni secretos de servidor a estas
 propiedades. Jenkins rechazará la construcción de `master` si las URL de API o
 WebSocket siguen apuntando a `localhost` o no usan HTTPS.
 
-El stage Delivery requiere la credencial Jenkins **Secret file** con el ID
-`vialtros-production-env`, cuyo contenido es el `.env` de producción. No guardes
-esa copia en Git ni la pegues en la consola del build. El archivo solo se
-inyecta durante Delivery. Al proteger `master` para aceptar solo PR revisadas y
-checks exitosos, Jenkins puede desplegar automáticamente al terminar las
-validaciones de esa rama.
+El stage de producción requiere la credencial Jenkins **Secret file** con el ID
+`vialtros-production-env`, cuyo contenido es el `.env` productivo. El stage de
+staging requiere `vialtros-staging-env`, creado con una copia privada de
+[`vialtros-staging.env.example`](vialtros-staging.env.example) que tenga valores
+aleatorios propios para PostgreSQL y `DJANGO_SECRET_KEY`. No reutilices secretos
+ni bases de datos entre entornos, no subas los archivos reales a Git ni los
+pegues en los logs. Protege `master` para aceptar solo PR revisadas y checks
+exitosos; una actualización validada en `Develop` entrega a staging y una en
+`master` entrega a producción.
 
 El manifiesto de plugins está en [`infra/jenkins/plugins.txt`](../infra/jenkins/plugins.txt).
 Un volumen `JENKINS_HOME` ya inicializado no instala automáticamente los plugins
@@ -122,13 +130,20 @@ El job Multibranch debe descubrir `Develop` y `master`. Mantén activado el
 sondeo periódico como respaldo mientras confirmas que el webhook llega a
 Jenkins. Nunca pegues el secreto en el repositorio, en logs o en este documento.
 
+Nginx enruta producción a `127.0.0.1:3000` (frontend) y
+`127.0.0.1:8000` (API/WebSocket). Staging usa `127.0.0.1:3001` y
+`127.0.0.1:8001`; su configuración requiere `/api/` y `/ws/` hacia el backend
+de staging y `/` hacia su frontend. El dominio `dev.vialtros.tech` no queda
+aislado hasta aplicar y validar esos destinos en Nginx.
+
 ## Comprobar las etapas actuales
 
 Desde Jenkins, ejecuta **Scan Multibranch Pipeline Now** y luego el build de
 `Develop`. La vista debe mostrar Checkout, los dos Build, los dos Test y Docker
 Build. Confirma JUnit cuando se genere, el conteo React y los tags en consola.
-El build de `master` ejecuta Delivery automáticamente después de pasar las
-validaciones. La primera ejecución de producción debe hacerse con una ventana
+Un build de `Develop` actualiza staging; uno de `master` actualiza producción
+después de pasar las validaciones. El despliegue de staging crea su base separada
+la primera vez. La primera ejecución de producción debe hacerse con una ventana
 breve de mantenimiento: Compose reemplaza backend/frontend y espera sus
 healthchecks antes de concluir. Si Compose falla, Jenkins marca el build como
 fallido.

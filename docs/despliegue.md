@@ -19,26 +19,22 @@ producción documentado.
 
 ## Estado comprobado de la VPS
 
-La auditoría del 10 de diciembre de 2026 confirmó que la aplicación activa usa
-Docker Compose en `/opt/Vialtros/docker-compose.yml`, proyecto Compose
-`vialtros`, PostgreSQL `vialtros-postgres` y volumen persistente
-`vialtros_postgres_data`. Nginx publica `vialtros.tech` y
-`dev.vialtros.tech`; Jenkins responde por `jenkins.vialtros.tech`. Apache está
-inactivo.
+La auditoría del 10 de diciembre de 2026 confirmó un proyecto Compose activo,
+`vialtros`, con frontend y backend saludables en `127.0.0.1:3000` y
+`127.0.0.1:8000`. PostgreSQL `vialtros-postgres` conserva el volumen
+`vialtros_postgres_data`; Jenkins usa el volumen separado `jenkins_home`.
 
-El checkout activo todavía apunta a `https://github.com/Vialtros-ORG/Vialtros.git`
-en `master` (`e58eba3`). El clon de inspección del repositorio nuevo está en
-`/opt/Vialtros-V1` y corresponde a `Develop` (`38b9154`); no se ha desplegado.
-La configuración del clon se comprobó usando el `.env` actual sin mostrar sus
-valores. Para cualquier actualización, conserva `--project-name vialtros` y el
-volumen `vialtros_postgres_data`.
+Nginx enruta `vialtros.tech` a ese frontend, API y WebSocket. El vhost de
+`dev.vialtros.tech` también apunta actualmente al mismo frontend en
+`127.0.0.1:3000` y no enruta API ni WebSocket a un backend propio. Por tanto,
+`dev.vialtros.tech` todavía no es staging. Para aislarlo, `Develop` usará el
+proyecto Compose `vialtros-staging`, puertos locales `3001`, `8001` y `5433`, y
+el volumen independiente `vialtros-staging_postgres_data`.
 
-Los puertos 3000, 5432 y 8000 estaban publicados en todas las interfaces. El
-firewall de Hostinger solo acepta 22, 80 y 443 y termina con `drop any`; el
-Compose del repositorio se ajusta para enlazar los puertos de aplicación a
-loopback, donde Nginx puede seguir conectándose. No ejecutes ese cambio en
-producción hasta integrar el código y coordinar la breve recreación de
-contenedores.
+PostgreSQL de producción aparece publicado en `0.0.0.0:5432` y `[::]:5432`;
+Hostinger bloquea actualmente tráfico entrante a ese puerto. Limita el bind a
+`127.0.0.1` en una intervención controlada. No borres ni recrees el volumen
+`vialtros_postgres_data` al preparar staging.
 
 ## Desarrollo manual
 
@@ -67,14 +63,14 @@ El workflow de GitHub Pages se retiró porque el sitio Pages no está habilitado
 en el repositorio y la producción se sirve desde la VPS. No se crea una segunda
 publicación del frontend.
 
-La rama de trabajo actualiza el pipeline Jenkins con Build, Test, Docker Build
-y Delivery automático para `master` después de las validaciones. La VPS ya está
-desplegada con Compose, pero el checkout activo es el repositorio anterior;
-primero se debe integrar y validar el código del repositorio nuevo. Antes de
-habilitar Delivery, configura en Jenkins la credencial Secret file
-`vialtros-production-env` con el `.env` de producción. El stage usa el proyecto
-existente `vialtros`, verifica el volumen y la red, y actualiza solo
-backend/frontend con `--no-deps`.
+El pipeline Jenkins ejecutará Build, Test y Docker Build antes de entregar cada
+rama. `Develop` actualiza automáticamente el proyecto aislado
+`vialtros-staging`; `master` actualiza `vialtros` y conserva su PostgreSQL sin
+reiniciarlo mediante `--no-deps`. Jenkins requiere los Secret files
+`vialtros-staging-env` y `vialtros-production-env`. Para habilitar staging,
+primero configura la credencial de staging y actualiza el vhost Nginx de
+`dev.vialtros.tech` con sus puertos propios; no integres el despliegue de
+`Develop` antes de completar ambos pasos.
 `deploy-apache.yml` queda como documentación de un flujo heredado, no como
 mecanismo de publicación vigente.
 
