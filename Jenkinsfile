@@ -16,12 +16,13 @@ def workspaceMountSpec() {
 }
 
 def runWorkspaceContainer(String image, String directory, String command, List<String> envNames = []) {
+    def mountSpec = workspaceMountSpec()
     def envArgs = envNames.collect { "-e ${it}" }.join(' ')
     def workspaceDirectory = "${env.WORKSPACE}/${directory}"
 
     withEnv([
         "RUNNER_IMAGE=${image}",
-        "RUNNER_MOUNT=${env.JENKINS_WORKSPACE_MOUNT}",
+        "RUNNER_MOUNT=${mountSpec}",
         "RUNNER_WORKDIR=${workspaceDirectory}",
         "RUNNER_ENV_ARGS=${envArgs}",
         "RUNNER_COMMAND=${command}"
@@ -55,25 +56,21 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '20'))
     }
 
-    environment {
-        BACKEND_IMAGE = ''
-        FRONTEND_IMAGE = ''
-        SOURCE_SHA = ''
-        JENKINS_WORKSPACE_MOUNT = ''
-    }
-
     stages {
         stage('Checkout') {
             steps {
                 checkout scm
                 script {
-                    env.SOURCE_SHA = sh(
+                    def sourceRevision = sh(
                         label: 'Identify source revision',
                         returnStdout: true,
                         script: 'git rev-parse HEAD'
                     ).trim()
-                    env.JENKINS_WORKSPACE_MOUNT = workspaceMountSpec()
-                    echo "Revisión: ${env.SOURCE_SHA}"
+                    if (!(sourceRevision ==~ /^[0-9a-f]{40}$/)) {
+                        error("Checkout no devolvió un SHA Git válido: '${sourceRevision}'")
+                    }
+                    writeFile(file: '.jenkins-source-sha', text: "${sourceRevision}\n")
+                    echo "Revisión: ${sourceRevision}"
                 }
                 sh 'docker version'
             }
@@ -208,18 +205,21 @@ PY
         stage('Docker Build') {
             steps {
                 script {
-                    if (!(env.SOURCE_SHA ==~ /^[0-9a-f]{40}$/)) {
-                        error('Checkout no proporcionó un SHA Git válido para etiquetar las imágenes.')
+                    def sourceRevision = readFile('.jenkins-source-sha').trim()
+                    if (!(sourceRevision ==~ /^[0-9a-f]{40}$/)) {
+                        error("Checkout no proporcionó un SHA Git válido para etiquetar las imágenes: '${sourceRevision}'")
                     }
 
-                    def imageTag = "sha-${env.SOURCE_SHA.take(12)}"
-                    env.BACKEND_IMAGE = "vialtros-backend:${imageTag}"
-                    env.FRONTEND_IMAGE = "vialtros-frontend:${imageTag}"
+                    def imageTag = "sha-${sourceRevision.take(12)}"
+                    def backendImage = "vialtros-backend:${imageTag}"
+                    def frontendImage = "vialtros-frontend:${imageTag}"
+                    writeFile(file: '.jenkins-backend-image', text: "${backendImage}\n")
+                    writeFile(file: '.jenkins-frontend-image', text: "${frontendImage}\n")
 
                     withEnv([
-                        "BACKEND_IMAGE=${env.BACKEND_IMAGE}",
-                        "FRONTEND_IMAGE=${env.FRONTEND_IMAGE}",
-                        "IMAGE_REVISION=${env.SOURCE_SHA}"
+                        "BACKEND_IMAGE=${backendImage}",
+                        "FRONTEND_IMAGE=${frontendImage}",
+                        "IMAGE_REVISION=${sourceRevision}"
                     ]) {
                         sh(
                             label: 'Build immutable application images',
@@ -238,7 +238,7 @@ PY
                         )
                     }
 
-                    echo "Imágenes listas: ${env.BACKEND_IMAGE} y ${env.FRONTEND_IMAGE}"
+                    echo "Imágenes listas: ${backendImage} y ${frontendImage}"
                 }
             }
         }
@@ -249,53 +249,59 @@ PY
                 branch 'master'
             }
             steps {
-                timeout(time: 30, unit: 'MINUTES') {
-                    input(
-                        message: "¿Desplegar ${env.SOURCE_SHA.take(12)} en producción (vialtros.tech)?",
-                        ok: 'Desplegar',
-                        submitterParameter: 'DEPLOY_APPROVER'
-                    )
-                }
+                script {
+                    def sourceRevision = readFile('.jenkins-source-sha').trim()
+                    def backendImage = readFile('.jenkins-backend-image').trim()
+                    def frontendImage = readFile('.jenkins-frontend-image').trim()
 
-                withCredentials([
-                    file(credentialsId: 'vialtros-production-env', variable: 'PROD_ENV_FILE')
-                ]) {
-                    withEnv([
-                        "BACKEND_IMAGE=${env.BACKEND_IMAGE}",
-                        "FRONTEND_IMAGE=${env.FRONTEND_IMAGE}"
-                    ]) {
-                        sh(
-                            label: 'Deploy tested images with Compose',
-                            script: '''
-                                set -eu
-
-                                docker volume inspect vialtros_postgres_data >/dev/null
-                                docker network inspect vialtros_vialtros-network >/dev/null
-                                test "$(docker inspect --format '{{.State.Health.Status}}' vialtros-postgres)" = healthy
-
-                                docker compose \
-                                    --project-name vialtros \
-                                    --file docker-compose.yml \
-                                    --env-file "$PROD_ENV_FILE" \
-                                    config --quiet
-
-                                docker compose \
-                                    --project-name vialtros \
-                                    --file docker-compose.yml \
-                                    --env-file "$PROD_ENV_FILE" \
-                                    up --detach --no-deps --wait --wait-timeout 300 backend frontend
-
-                                docker compose \
-                                    --project-name vialtros \
-                                    --file docker-compose.yml \
-                                    --env-file "$PROD_ENV_FILE" \
-                                    ps backend frontend
-                            '''.stripIndent()
+                    timeout(time: 30, unit: 'MINUTES') {
+                        input(
+                            message: "¿Desplegar ${sourceRevision.take(12)} en producción (vialtros.tech)?",
+                            ok: 'Desplegar',
+                            submitterParameter: 'DEPLOY_APPROVER'
                         )
                     }
-                }
 
-                echo "Desplegado ${env.SOURCE_SHA} en producción."
+                    withCredentials([
+                        file(credentialsId: 'vialtros-production-env', variable: 'PROD_ENV_FILE')
+                    ]) {
+                        withEnv([
+                            "BACKEND_IMAGE=${backendImage}",
+                            "FRONTEND_IMAGE=${frontendImage}"
+                        ]) {
+                            sh(
+                                label: 'Deploy tested images with Compose',
+                                script: '''
+                                    set -eu
+
+                                    docker volume inspect vialtros_postgres_data >/dev/null
+                                    docker network inspect vialtros_vialtros-network >/dev/null
+                                    test "$(docker inspect --format '{{.State.Health.Status}}' vialtros-postgres)" = healthy
+
+                                    docker compose \
+                                        --project-name vialtros \
+                                        --file docker-compose.yml \
+                                        --env-file "$PROD_ENV_FILE" \
+                                        config --quiet
+
+                                    docker compose \
+                                        --project-name vialtros \
+                                        --file docker-compose.yml \
+                                        --env-file "$PROD_ENV_FILE" \
+                                        up --detach --no-deps --wait --wait-timeout 300 backend frontend
+
+                                    docker compose \
+                                        --project-name vialtros \
+                                        --file docker-compose.yml \
+                                        --env-file "$PROD_ENV_FILE" \
+                                        ps backend frontend
+                                '''.stripIndent()
+                            )
+                        }
+                    }
+
+                    echo "Desplegado ${sourceRevision} en producción."
+                }
             }
         }
     }
@@ -304,13 +310,16 @@ PY
         always {
             script {
                 if (env.BRANCH_NAME != 'master') {
-                    sh '''
-                        for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
-                            if [ -n "$image" ]; then
-                                docker image rm "$image" >/dev/null 2>&1 || true
-                            fi
-                        done
-                    '''
+                    ['.jenkins-backend-image', '.jenkins-frontend-image'].each { imageFile ->
+                        if (fileExists(imageFile)) {
+                            def image = readFile(imageFile).trim()
+                            if (image) {
+                                withEnv(["IMAGE_TO_REMOVE=${image}"]) {
+                                    sh 'docker image rm "$IMAGE_TO_REMOVE" >/dev/null 2>&1 || true'
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
