@@ -1,0 +1,13 @@
+FROM node:20-alpine
+
+WORKDIR /app
+
+RUN npm install --global serve
+
+COPY --chown=node:node build ./build
+
+USER node
+
+EXPOSE 3000
+
+CMD ["serve", "-s", "build", "-l", "3000"]

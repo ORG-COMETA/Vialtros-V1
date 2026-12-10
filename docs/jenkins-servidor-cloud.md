@@ -1,8 +1,7 @@
 # Servidor cloud para Jenkins
 
 Documentación de aprovisionamiento y operación de Jenkins para
-`ORG-COMETA/Vialtros-V1`. Las tareas #58 y #59 pertenecen al repositorio
-anterior y no tienen equivalentes con esos números en el repositorio nuevo.
+`ORG-COMETA/Vialtros-V1`.
 El servidor se aprovisionó en Hostinger después de que OCI Always Free no ofreciera capacidad
 para la forma Ampere A1 en la región de la cuenta. La VM A1 de OCI que se
 configuró durante el intento no se creó.
@@ -210,80 +209,75 @@ host o el contenedor con:
 git ls-remote https://github.com/ORG-COMETA/Vialtros-V1.git HEAD
 ```
 
-### Registro histórico del repositorio anterior
+### Antecedente: job conectado al repositorio anterior
 
-El job de verificación `vialtros-checkou` registró un checkout correcto de
-`Develop` desde `Vialtros-ORG/Vialtros` usando la credencial Jenkins
-`github-creds`. El commit probado fue `1c318e593699e81472be820756d38f2a99ec2933`.
-En el mismo job, `docker version` respondió desde Jenkins con Docker Engine
-29.10.1 (cliente y servidor, `linux/amd64`) y `docker compose version` informó
-v5.8.1. El resultado terminó en `Finished: SUCCESS`. Este fue un pipeline de
-verificación configurado en la interfaz; todavía no valida el `Jenkinsfile` del
-repositorio ni un build de las imágenes de Vialtros.
+La verificación `vialtros-checkou` que aparece en el historial se ejecutó
+contra `Vialtros-ORG/Vialtros`. Sus resultados de checkout, versiones de Docker
+y credenciales describen el repositorio anterior y no cuentan como validación
+de `ORG-COMETA/Vialtros-V1`. No reutilices ese job como evidencia de la
+integración actual. El job `Vialtros-CI` se conectó después al repositorio
+nuevo, pero todavía debe ejecutar con éxito el Jenkinsfile actualizado de esta
+rama.
 
-Para ejecutar el `Jenkinsfile` de `ORG-COMETA/Vialtros-V1` como job de CI, usa **Pipeline**
-→ **Pipeline script from SCM**:
+El Pipeline usa `BRANCH_NAME` para distinguir ramas. Crea un **Multibranch
+Pipeline** nuevo, según la guía [Pipeline de Jenkins](jenkins-pipeline.md), en
+lugar de cambiar el job manual actual:
 
 | Campo | Valor |
 | --- | --- |
-| SCM | Git |
-| Repository URL | `https://github.com/ORG-COMETA/Vialtros-V1.git` |
-| Credentials | No son necesarias para este repositorio público; si cambia a privado, usa una credencial de solo lectura de Jenkins. |
-| Branch specifier | `*/Develop` para la rama de integración; usa `*/<rama-publicada>` para probar otra rama |
+| Tipo de job | Multibranch Pipeline |
+| Branch source | GitHub |
+| Repositorio | `ORG-COMETA/Vialtros-V1` |
+| Credentials | Ninguna mientras el repositorio sea público. |
+| Filtro de ramas | Incluir `Develop` y `master`. |
 | Script Path | `Jenkinsfile` |
-| Disparadores | Ninguno en la configuración actual; el job se ejecuta manualmente. Configura webhook o polling de SCM cuando se habilite la ejecución automática. |
+| Descubrimiento de PR | Desactivado; GitHub Actions valida los Pull Requests. |
 
-Jenkins requiere que la rama exista en el remoto y que el especificador use el
-patrón `*/<nombre-de-rama>`. No almacenes tokens, contraseñas ni claves en el
-repositorio.
+Jenkins requiere que `Develop` y `master` existan en el remoto. Mantén el job
+`Vialtros-CI` hasta que el Multibranch termine correctamente una ejecución de
+`Develop`; después puedes deshabilitar el job viejo. No almacenes tokens,
+contraseñas ni claves en el repositorio.
 
 ## Evidencias y estado de aceptación
 
-La configuración del controlador y la VPS se documentó y verificó en la tarea
-de aprovisionamiento. El 9 de diciembre de 2026 también se revisó el job
-[`Vialtros-CI`](https://jenkins.vialtros.tech/job/Vialtros-CI/): usa el repositorio
-actual, la rama `*/Develop`, el archivo `Jenkinsfile` y no requiere credenciales
-Git mientras el repositorio sea público. Los disparadores automáticos están
-desactivados; el build se inició manualmente.
+La siguiente evidencia corresponde a una verificación anterior y no garantiza
+el estado actual del servidor. Repite estas comprobaciones antes de considerar
+la instancia lista. Según el registro y la salida de consola compartidos, se verificaron acceso SSH,
+Docker, Docker Compose, Jenkins en ejecución, acceso a la UI por túnel SSH,
+activación del plugin Docker Pipeline y un checkout exitoso de `Develop` desde
+GitHub. En Jenkins también se configuraron las credenciales `github-creds` y
+`dockerhub-creds`; no se incluyen sus valores. La salida `SUCCESS` corresponde
+al job de verificación manual, que comprobó el checkout y que Jenkins puede
+ejecutar Docker/Compose. No ejecutó el `Jenkinsfile` completo; ese pipeline se
+valida en las tareas de CI/CD relacionadas. Adjunta al ticket las capturas
+originales sin secretos.
 
-El build #4 confirmó el checkout de `Develop` desde
-`ORG-COMETA/Vialtros-V1` y construyó las dos imágenes. La primera ejecución de
-las pruebas detectó problemas al recuperar la imagen del backend y al compartir
-el reporte entre el controlador Jenkins y el daemon Docker. El build
-[#7](https://jenkins.vialtros.tech/job/Vialtros-CI/7/) validó la corrección en
-la rama `fix/20-jenkins-test-image-env`: ambas imágenes se construyeron, las 30
-pruebas del backend pasaron y Jenkins publicó el reporte JUnit. Después de esa
-prueba, la configuración del job quedó restaurada a `*/Develop`.
-
-Esta verificación cubre CI. El `Jenkinsfile` no despliega la aplicación, y no
-se comprobó aquí el destino de producción ni el estado del servicio de Vialtros
-en la VPS. No uses el resultado de Jenkins como evidencia de un despliegue
-exitoso. Adjunta al ticket capturas de la instancia y la consola de Jenkins sin
-secretos.
+El build #7 de `fix/20-jenkins-test-image-env` es evidencia histórica del
+pipeline anterior: construyó las imágenes, pasó las 30 pruebas del backend y
+publicó `junit.xml`. No valida el Jenkinsfile actual, el stage Delivery ni el
+despliegue en la VPS; esos pasos requieren una nueva ejecución después de
+configurar el Multibranch.
 
 | Criterio | Estado con la información disponible |
 | --- | --- |
 | Servidor cloud aprovisionado y accesible | Verificado por SSH; adjuntar captura de conexión y recursos |
-| Docker y Docker Compose | Instalados y comprobados (`hello-world`, Docker Engine y Compose v5.8.1); adjuntar capturas |
-| Jenkins operativo y UI segura | HTTP redirige con 301; HTTPS `/login` devuelve 200 con TLS válido mediante Nginx |
-| Plugins Git, Docker y Pipeline | Checkout y job Pipeline comprobados; verifica la lista nominal tras instalar los plugins del manifiesto en el volumen actual |
-| Panel de administración | Dashboard de Jenkins abierto tras iniciar sesión; no se registraron ni compartieron credenciales |
-| Job de Jenkins conectado al repositorio actual | Verificado: `Vialtros-CI` apunta a `ORG-COMETA/Vialtros-V1`, `*/Develop` y `Jenkinsfile`; el checkout de `Develop` se confirmó en el build #4. |
-| Pipeline CI del repositorio actual | Verificado en el build #7 de `fix/20-jenkins-test-image-env`: construyó backend y frontend, ejecutó 30 pruebas backend sin fallas y archivó `junit.xml`. |
-| Automatización de ejecuciones | Pendiente: los disparadores están desactivados; el build se inició manualmente. |
-| Despliegue de la aplicación en VPS | Pendiente de verificar por separado; este Jenkinsfile solo ejecuta CI y no tiene etapa de Delivery. |
-| Credenciales necesarias | `github-creds` y `dockerhub-creds` están configuradas en Jenkins; nunca documentar sus valores |
-| Entorno preparado para CI | Verificado: Jenkins puede ejecutar Docker Engine y Compose, y el pipeline del repositorio actual pasó en el build #7 |
+| Docker y Docker Compose | Reportados como instalados y comprobados; volver a capturar la salida en el servidor actual |
+| Jenkins operativo y UI segura | Históricamente `/login` respondió 200 por HTTPS mediante Nginx; volver a comprobar TLS y acceso administrativo |
+| Plugins del manifiesto | Pendiente de confirmar e instalar en el volumen persistente existente |
+| Panel de administración | Dashboard visible en la sesión de configuración; adjuntar captura sin datos personales |
+| Conexión al repositorio nuevo | `Vialtros-CI` apunta a `ORG-COMETA/Vialtros-V1`; falta un build exitoso del Jenkinsfile actualizado |
+| Credenciales | La clonación HTTPS del repositorio público no necesita secreto; las credenciales privadas solo se agregan cuando una etapa las requiera |
+| Entorno preparado para el pipeline CI/CD | El Docker socket está montado según la configuración registrada; volver a ejecutar `docker version` desde el nuevo Multibranch |
 | Proveedor, recursos, instalación y configuración documentados | Documentados en este runbook; adjuntar capturas del proveedor y de la operación |
 
 Capturas recomendadas para el issue: resumen de instancia y recursos del VPS,
 `cat /etc/os-release`, `docker version`, `docker compose version`, salida de
 `docker ps` con nombres/IP ocultos, dashboard de Jenkins sin mostrar datos de
-usuario o contraseñas, URL HTTPS con certificado válido, plugins instalados y el
-Console Output del job `Vialtros-CI` con el checkout del repositorio nuevo,
-builds de ambas imágenes, pruebas y reporte JUnit. También adjunta la evidencia
-SSH/recursos y el panel del VPS. Guarda
-las capturas fuera del repositorio y oculta direcciones IP y datos personales.
+usuario o contraseñas, URL HTTPS con certificado válido, plugins instalados y
+el Console Output del job `Vialtros-CI-CD/Develop` con checkout del repositorio
+nuevo, versiones de Docker/Compose, etapas verdes y `SUCCESS`. También adjunta
+la evidencia SSH/recursos y el panel del VPS. Guarda las capturas fuera del
+repositorio y oculta direcciones IP y datos personales.
 
 ## Referencias
 

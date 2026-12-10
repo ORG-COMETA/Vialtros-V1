@@ -19,9 +19,9 @@ modalidad.
 
 | Servicio | Imagen / build | Puerto publicado | Función |
 | --- | --- | --- | --- |
-| `frontend` | `frontend/Dockerfile` · Node 20 Alpine | `3000:3000` | Sirve la SPA en `http://localhost:3000`. |
-| `backend` | `backend/Dockerfile` · Python 3.14 slim | `8000:8000` | API REST, Admin Django y WebSocket con Daphne. |
-| `db` | `postgres:16-alpine` | `5432:5432` | Base de datos PostgreSQL. |
+| `frontend` | `frontend/Dockerfile` · Node 20 Alpine | `127.0.0.1:3000:3000` | Sirve la SPA en `http://localhost:3000`. |
+| `backend` | `backend/Dockerfile` · Python 3.14 slim | `127.0.0.1:8000:8000` | API REST, Admin Django y WebSocket con Daphne. |
+| `db` | `postgres:16-alpine` | `127.0.0.1:5432:5432` | Base de datos PostgreSQL. |
 
 El backend se conecta a PostgreSQL por el nombre de servicio `db`, en el puerto
 interno `5432`. El navegador se conecta al backend por `localhost:8000`, que es
@@ -30,10 +30,22 @@ el puerto publicado en el host. La API comienza en
 `http://localhost:8000/admin/` y las conexiones WebSocket usan
 `ws://localhost:8000/ws/`.
 
-El servicio `db` tiene healthcheck `pg_isready`; el backend espera a que la base
-esté saludable. El entrypoint del backend aplica migraciones pendientes antes
-de iniciar Daphne. La dependencia del frontend solo ordena el inicio respecto
-al backend y no espera a una comprobación de salud del API.
+Los puertos publicados escuchan solo en loopback; desde el host se siguen
+abriendo con `localhost`. Cada servicio tiene healthcheck: PostgreSQL ejecuta
+`pg_isready`, el backend verifica que Daphne acepte conexiones y el frontend
+comprueba su página raíz. El backend espera a que PostgreSQL esté saludable y el
+frontend espera al backend. El entrypoint del backend aplica las migraciones
+pendientes antes de iniciar Daphne.
+
+Las imágenes locales usan los tags `vialtros-backend:local` y
+`vialtros-frontend:local` por defecto. Jenkins asigna tags `sha-<12 caracteres>`
+al construir imágenes para un commit; `pull_policy: never` hace que Compose las
+busque en el Docker Engine local en lugar de descargarlas.
+
+Los nombres de contenedor y puertos se pueden ajustar con las variables
+`VIALTROS_*_CONTAINER_NAME`, `VIALTROS_*_BIND_ADDRESS` y `VIALTROS_*_PORT`. Los
+valores predeterminados conservan los nombres locales existentes y limitan los
+puertos al equipo local.
 
 ## Configuración
 

@@ -2,7 +2,7 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: vialtros-postgres
+    container_name: ${VIALTROS_DB_CONTAINER_NAME:-vialtros-postgres}
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
     ports:
-      - "5432:5432"
+      - "${VIALTROS_DB_BIND_ADDRESS:-127.0.0.1}:${VIALTROS_DB_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,9 +22,11 @@ services:
       - vialtros-network
 
   backend:
+    image: ${BACKEND_IMAGE:-vialtros-backend:local}
+    pull_policy: never
     build:
       context: ./backend
-    container_name: vialtros-backend
+    container_name: ${VIALTROS_BACKEND_CONTAINER_NAME:-vialtros-backend}
     restart: unless-stopped
     environment:
       DB_ENGINE: django.db.backends.postgresql
@@ -40,16 +42,35 @@ services:
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+      DJANGO_SECURE_SSL_REDIRECT: ${DJANGO_SECURE_SSL_REDIRECT:-False}
+      EMAIL_HOST: ${EMAIL_HOST:-smtp.gmail.com}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      TRACKING_INGEST_TOKEN: ${TRACKING_INGEST_TOKEN:-}
+      REDIS_URL: ${REDIS_URL:-}
 
     ports:
-      - "8000:8000"
+      - "${VIALTROS_BACKEND_BIND_ADDRESS:-127.0.0.1}:${VIALTROS_BACKEND_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; socket.create_connection(('127.0.0.1', 8000), timeout=3).close()"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
     networks:
       - vialtros-network
 
   frontend:
+    image: ${FRONTEND_IMAGE:-vialtros-frontend:local}
+    pull_policy: never
     build:
       context: ./frontend
       args:
@@ -59,12 +80,23 @@ services:
         REACT_APP_GOOGLE_MAPS_MAP_ID: ${REACT_APP_GOOGLE_MAPS_MAP_ID:-}
         REACT_APP_GOOGLE_ROUTES_API_KEY: ${REACT_APP_GOOGLE_ROUTES_API_KEY:-}
         REACT_APP_MAPBOX_TOKEN: ${REACT_APP_MAPBOX_TOKEN:-}
-    container_name: vialtros-frontend
+    container_name: ${VIALTROS_FRONTEND_CONTAINER_NAME:-vialtros-frontend}
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${VIALTROS_FRONTEND_BIND_ADDRESS:-127.0.0.1}:${VIALTROS_FRONTEND_PORT:-3000}:3000"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     networks:
       - vialtros-network
 
