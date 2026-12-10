@@ -18,7 +18,11 @@ import { Logo } from "../components/Logo";
 import { isAuthenticated } from "../services/auth";
 import landingVideo from "../assets/landing-operations.mp4";
 import landingPoster from "../assets/landing-operations-poster.jpg";
+import landingRouteOne from "../assets/landing-route-1.webp";
+import landingRouteTwo from "../assets/landing-route-2.webp";
 import "./LandingPage.css";
+
+const HERO_SLIDES = [landingRouteOne, landingRouteTwo];
 
 const SECTORS = [
   {
@@ -121,6 +125,8 @@ export default function LandingPage() {
   const [videoReady, setVideoReady] = useState(false);
   const [videoAvailable, setVideoAvailable] = useState(true);
   const [videoVisible, setVideoVisible] = useState(false);
+  const [activeHeroSlide, setActiveHeroSlide] = useState(0);
+  const [heroCarouselPaused, setHeroCarouselPaused] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -141,6 +147,14 @@ export default function LandingPage() {
     const rotation = window.setInterval(() => setVideoVisible((visible) => !visible), 9000);
     return () => window.clearInterval(rotation);
   }, [videoReady, videoAvailable, reduceMotion]);
+
+  useEffect(() => {
+    if (reduceMotion || heroCarouselPaused) return undefined;
+    const rotation = window.setInterval(() => {
+      setActiveHeroSlide((slide) => (slide + 1) % HERO_SLIDES.length);
+    }, 7000);
+    return () => window.clearInterval(rotation);
+  }, [heroCarouselPaused, reduceMotion]);
 
   useEffect(() => {
     const titles = document.querySelectorAll(".vt-lp-reveal-title");
@@ -212,12 +226,16 @@ export default function LandingPage() {
 
       <main id="vt-lp-main">
         <header className="vt-lp-hero" id="inicio">
-          <div className="vt-lp-hero-visual" aria-hidden="true">
-            <img
-              className={`vt-lp-hero-image${videoVisible ? " is-hidden" : ""}`}
-              src={landingPoster}
-              alt=""
-            />
+          <div className="vt-lp-hero-visual">
+            {HERO_SLIDES.map((slide, index) => (
+              <img
+                className={`vt-lp-hero-image vt-lp-hero-slide${activeHeroSlide === index ? " is-active" : ""}`}
+                src={slide}
+                alt=""
+                aria-hidden="true"
+                key={slide}
+              />
+            ))}
             {videoAvailable && !reduceMotion && (
               <video
                 className={`vt-lp-hero-video${videoVisible ? " is-visible" : ""}`}
@@ -240,6 +258,24 @@ export default function LandingPage() {
               </video>
             )}
             <span />
+            <div className="vt-lp-hero-carousel" role="group" aria-label="Imágenes de rutas">
+              {HERO_SLIDES.map((slide, index) => (
+                <button
+                  className={`vt-lp-hero-dot${activeHeroSlide === index ? " is-active" : ""}`}
+                  type="button"
+                  aria-label={`Mostrar imagen de ruta ${index + 1}`}
+                  aria-pressed={activeHeroSlide === index}
+                  onClick={() => setActiveHeroSlide(index)}
+                  key={slide}
+                />
+              ))}
+              <button
+                className="vt-lp-hero-pause"
+                type="button"
+                onClick={() => setHeroCarouselPaused((paused) => !paused)}
+                aria-label={heroCarouselPaused ? "Reanudar cambio de imágenes" : "Pausar cambio de imágenes"}
+              >{heroCarouselPaused ? "Reanudar" : "Pausar"}</button>
+            </div>
           </div>
           <div className="vt-lp-wrap vt-lp-hero-content">
             <div className="vt-lp-hero-copy">

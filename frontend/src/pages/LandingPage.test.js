@@ -7,6 +7,8 @@ jest.mock("../services/auth", () => ({ isAuthenticated: jest.fn() }));
 jest.mock("../components/Logo", () => ({ Logo: ({ to }) => <a href={to}>Vialtros</a> }));
 jest.mock("../assets/landing-operations.mp4", () => "landing.mp4");
 jest.mock("../assets/landing-operations-poster.jpg", () => "poster.jpg");
+jest.mock("../assets/landing-route-1.webp", () => "route-one.webp");
+jest.mock("../assets/landing-route-2.webp", () => "route-two.webp");
 jest.mock("react-router-dom", () => ({ Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a> }), { virtual: true });
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -70,6 +72,29 @@ describe("LandingPage", () => {
     await act(async () => view.container.querySelector('.vt-lp-navlinks a[href="#roles"]').click());
     expect(menu.getAttribute("aria-expanded")).toBe("false");
     await view.unmount();
+  });
+
+  it("rotates route images, supports manual selection, and can pause the carousel", async () => {
+    jest.useFakeTimers();
+    const view = await renderLanding();
+    const slides = view.container.querySelectorAll(".vt-lp-hero-slide");
+    const dots = view.container.querySelectorAll(".vt-lp-hero-dot");
+    const pause = view.container.querySelector(".vt-lp-hero-pause");
+
+    expect(slides).toHaveLength(2);
+    expect(slides[0].classList.contains("is-active")).toBe(true);
+    await act(async () => jest.advanceTimersByTime(7000));
+    expect(slides[1].classList.contains("is-active")).toBe(true);
+
+    await act(async () => dots[0].click());
+    expect(slides[0].classList.contains("is-active")).toBe(true);
+    await act(async () => pause.click());
+    await act(async () => jest.advanceTimersByTime(14000));
+    expect(slides[0].classList.contains("is-active")).toBe(true);
+    expect(pause.getAttribute("aria-label")).toBe("Reanudar cambio de imágenes");
+
+    await view.unmount();
+    jest.useRealTimers();
   });
 
   it("falls back to the poster on video errors and honors reduced-motion preference", async () => {
