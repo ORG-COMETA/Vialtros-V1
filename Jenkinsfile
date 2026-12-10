@@ -95,9 +95,18 @@ pipeline {
         stage('Build - Frontend') {
             steps {
                 script {
-                    def apiUrl = env.REACT_APP_API_URL ?: 'http://localhost:8000/api'
-                    def wsUrl = env.REACT_APP_WS_URL ?: 'ws://localhost:8000/ws'
+                    def isStaging = env.BRANCH_NAME == 'Develop'
                     def isProduction = env.BRANCH_NAME == 'master'
+                    def apiUrl = isStaging
+                        ? 'https://dev.vialtros.tech/api'
+                        : isProduction
+                            ? (env.REACT_APP_API_URL ?: 'http://localhost:8000/api')
+                            : 'http://localhost:8000/api'
+                    def wsUrl = isStaging
+                        ? 'wss://dev.vialtros.tech/ws'
+                        : isProduction
+                            ? (env.REACT_APP_WS_URL ?: 'ws://localhost:8000/ws')
+                            : 'ws://localhost:8000/ws'
 
                     if (isProduction && (!apiUrl.startsWith('https://') || !wsUrl.startsWith('wss://'))) {
                         error('Configura REACT_APP_API_URL=https://... y REACT_APP_WS_URL=wss://... en Jenkins antes de construir master.')
@@ -243,6 +252,61 @@ PY
             }
         }
 
+        stage('Delivery - Staging') {
+            when {
+                beforeAgent true
+                branch 'Develop'
+            }
+            steps {
+                script {
+                    def sourceRevision = readFile('.jenkins-source-sha').trim()
+                    def backendImage = readFile('.jenkins-backend-image').trim()
+                    def frontendImage = readFile('.jenkins-frontend-image').trim()
+
+                    withCredentials([
+                        file(credentialsId: 'vialtros-staging-env', variable: 'STAGING_ENV_FILE')
+                    ]) {
+                        withEnv([
+                            "BACKEND_IMAGE=${backendImage}",
+                            "FRONTEND_IMAGE=${frontendImage}"
+                        ]) {
+                            sh(
+                                label: 'Deploy tested images to staging with Compose',
+                                script: '''
+                                    set -eu
+
+                                    docker compose \
+                                        --project-name vialtros-staging \
+                                        --file docker-compose.yml \
+                                        --env-file "$STAGING_ENV_FILE" \
+                                        config --quiet
+
+                                    docker compose \
+                                        --project-name vialtros-staging \
+                                        --file docker-compose.yml \
+                                        --env-file "$STAGING_ENV_FILE" \
+                                        up --detach --remove-orphans --wait --wait-timeout 300 \
+                                        db backend frontend
+
+                                    docker volume inspect vialtros-staging_postgres_data >/dev/null
+                                    docker network inspect vialtros-staging_vialtros-network >/dev/null
+                                    test "$(docker inspect --format '{{.State.Health.Status}}' vialtros-staging-postgres)" = healthy
+
+                                    docker compose \
+                                        --project-name vialtros-staging \
+                                        --file docker-compose.yml \
+                                        --env-file "$STAGING_ENV_FILE" \
+                                        ps db backend frontend
+                                '''.stripIndent()
+                            )
+                        }
+                    }
+
+                    echo "Desplegado ${sourceRevision} en staging."
+                }
+            }
+        }
+
         stage('Delivery - Production') {
             when {
                 beforeAgent true
@@ -253,14 +317,6 @@ PY
                     def sourceRevision = readFile('.jenkins-source-sha').trim()
                     def backendImage = readFile('.jenkins-backend-image').trim()
                     def frontendImage = readFile('.jenkins-frontend-image').trim()
-
-                    timeout(time: 30, unit: 'MINUTES') {
-                        input(
-                            message: "¿Desplegar ${sourceRevision.take(12)} en producción (vialtros.tech)?",
-                            ok: 'Desplegar',
-                            submitterParameter: 'DEPLOY_APPROVER'
-                        )
-                    }
 
                     withCredentials([
                         file(credentialsId: 'vialtros-production-env', variable: 'PROD_ENV_FILE')
@@ -309,7 +365,7 @@ PY
     post {
         always {
             script {
-                if (env.BRANCH_NAME != 'master') {
+                if (env.BRANCH_NAME != 'master' && env.BRANCH_NAME != 'Develop') {
                     ['.jenkins-backend-image', '.jenkins-frontend-image'].each { imageFile ->
                         if (fileExists(imageFile)) {
                             def image = readFile(imageFile).trim()
