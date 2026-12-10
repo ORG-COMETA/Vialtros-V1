@@ -66,19 +66,20 @@ de entrega y recuperación.
 
 ## Configurar Jenkins
 
-El job actual `Vialtros-CI` es un Pipeline de rama única. Conserva ese job hasta
-que el nuevo pase una ejecución completa. Crea un job **Multibranch Pipeline**
-llamado `Vialtros-CI-CD` para que Jenkins defina `BRANCH_NAME` correctamente y
-construya `Develop` y `master` al recibir cambios:
+El Multibranch Pipeline existente está en `VIALTROS/VIALTROS` y descubre las
+ramas `Develop` y `master` del repositorio nuevo. La vista de Jenkins mostró dos
+jobs de rama y ningún Pull Request. La descripción visible de la carpeta aún
+menciona `develop`, `main` y dice que no despliega; corrígela en Jenkins antes
+de usar una captura en la sustentación.
 
 | Campo | Valor |
 | --- | --- |
 | Branch source | GitHub |
 | Repositorio | `ORG-COMETA/Vialtros-V1` |
-| Credentials | Ninguna mientras el repositorio sea público. |
+| Credentials | `github-creds` para consultar el repositorio/API de GitHub. |
 | Discover branches | Activado; incluye las ramas `Develop` y `master`. |
 | Script Path | `Jenkinsfile` |
-| Discover pull requests | Desactivado, incluidas las PR de forks. GitHub Actions valida las PR. |
+| Pull Requests | GitHub Actions valida las PR; no ejecutes código de forks en el controlador Jenkins, que tiene acceso al Docker Engine de la VPS. |
 
 Jenkins monta el socket Docker del servidor, así que no ejecutes código de PR
 en ese controlador. Las pruebas de PR continúan en GitHub Actions. Protege
@@ -98,7 +99,10 @@ configura las URL públicas de producción:
 
 No copies credenciales de base de datos ni secretos de servidor a estas
 propiedades. Jenkins rechazará la construcción de `master` si las URL de API o
-WebSocket siguen apuntando a `localhost` o no usan HTTPS.
+WebSocket siguen apuntando a `localhost` o no usan HTTPS. Las claves de Maps y
+Mapbox se insertan en el JavaScript durante `Build - Frontend`; restringe las
+claves de navegador por dominio y API. Los Secret files de Delivery no cambian
+una imagen frontend que ya fue construida.
 
 El stage de producción requiere la credencial Jenkins **Secret file** con el ID
 `vialtros-production-env`, cuyo contenido es el `.env` productivo. El stage de
@@ -118,35 +122,33 @@ que el job Multibranch aparece antes de desactivar el job anterior.
 
 ## Disparador desde GitHub
 
-La configuración del webhook se hace en GitHub, no en el Jenkinsfile. Añade un
-webhook en **Settings → Webhooks** del repositorio nuevo con:
+El webhook está configurado en **Settings → Webhooks** del repositorio nuevo:
 
 - Payload URL: `https://jenkins.vialtros.tech/github-webhook/`
 - Content type: `application/json`
-- Secret: el mismo secreto aleatorio creado como credencial Jenkins.
+- Secret: vacío; no se configuró un secreto compartido en Jenkins para esta integración.
 - Eventos: **Pushes**.
 
-El job Multibranch debe descubrir `Develop` y `master`. Mantén activado el
-sondeo periódico como respaldo mientras confirmas que el webhook llega a
-Jenkins. Nunca pegues el secreto en el repositorio, en logs o en este documento.
+El evento inicial `ping` recibió HTTP 200, por lo que GitHub llega al endpoint
+de Jenkins. Falta confirmar una entrega `push` real y que origine un build de
+`Develop`; un `ping`, un escaneo manual o **Build Now** no demuestran ese
+disparador. El sondeo periódico puede mantenerse como respaldo.
 
 Nginx enruta producción a `127.0.0.1:3000` (frontend) y
 `127.0.0.1:8000` (API/WebSocket). Staging usa `127.0.0.1:3001` y
-`127.0.0.1:8001`; su configuración requiere `/api/` y `/ws/` hacia el backend
-de staging y `/` hacia su frontend. El dominio `dev.vialtros.tech` no queda
-aislado hasta aplicar y validar esos destinos en Nginx.
+`127.0.0.1:8001`; `/api/` y `/ws/` de `dev.vialtros.tech` van al backend de
+staging. La VPS registró handshakes HTTP 101 para las conexiones WebSocket de
+monitorización y tracking.
 
 ## Comprobar las etapas actuales
 
-Desde Jenkins, ejecuta **Scan Multibranch Pipeline Now** y luego el build de
-`Develop`. La vista debe mostrar Checkout, los dos Build, los dos Test y Docker
-Build. Confirma JUnit cuando se genere, el conteo React y los tags en consola.
-Un build de `Develop` actualiza staging; uno de `master` actualiza producción
-después de pasar las validaciones. El despliegue de staging crea su base separada
-la primera vez. La primera ejecución de producción debe hacerse con una ventana
-breve de mantenimiento: Compose reemplaza backend/frontend y espera sus
-healthchecks antes de concluir. Si Compose falla, Jenkins marca el build como
-fallido.
+El build satisfactorio de `Develop` para `bbfa0f920fe532cd71f45a8d493d0947c73fcd3e`
+pasó `python manage.py check`, 30 pruebas Django, 159 pruebas Jest, construyó
+las dos imágenes con etiqueta `sha-bbfa0f920fe5` y completó
+`Delivery - Staging`. Compose confirmó frontend, backend y PostgreSQL
+saludables en sus puertos de staging. En la rama `master` la vista mostró un
+último build satisfactorio, pero falta confirmar en su consola que
+`Delivery - Production` terminó en `SUCCESS`.
 
 ## Referencias
 

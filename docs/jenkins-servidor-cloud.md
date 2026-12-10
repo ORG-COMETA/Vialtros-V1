@@ -83,15 +83,12 @@ docker run -d --name jenkins --restart unless-stopped \
   vialtros-jenkins
 ```
 
-Jenkins quedó en ejecución y se confirmó que el contenedor está `Up`; también
-se reportó la configuración inicial y la activación de Docker Pipeline. El
-job `vialtros-checkou` confirma el funcionamiento de Pipeline y Git, aunque
-la evidencia no incluye la lista nominal de plugins. La imagen de esta rama
-instala los cuatro plugins de `infra/jenkins/plugins.txt` en una instalación
-nueva. En un volumen Jenkins ya inicializado, instálalos desde
-**Manage Jenkins → Plugins → Available plugins** y reinicia el controlador.
-La contraseña inicial de Jenkins y la contraseña del administrador son
-credenciales privadas: no deben incluirse en evidencias.
+Jenkins quedó en ejecución y el pipeline actual completó sus etapas de pruebas,
+construcción de imágenes y despliegue de staging. Esto confirma que los plugins
+necesarios para el pipeline están disponibles en el controlador. El inventario
+nominal de plugins aún debe adjuntarse como evidencia de la entrega. La
+contraseña inicial de Jenkins y la del administrador son credenciales privadas:
+no deben incluirse en evidencias.
 
 > **Riesgo de seguridad:** montar `/var/run/docker.sock` dentro del contenedor
 > permite controlar Docker en el host y equivale prácticamente a privilegios de
@@ -209,75 +206,52 @@ host o el contenedor con:
 git ls-remote https://github.com/ORG-COMETA/Vialtros-V1.git HEAD
 ```
 
-### Antecedente: job conectado al repositorio anterior
+### Multibranch del repositorio actual
 
-La verificación `vialtros-checkou` que aparece en el historial se ejecutó
-contra `Vialtros-ORG/Vialtros`. Sus resultados de checkout, versiones de Docker
-y credenciales describen el repositorio anterior y no cuentan como validación
-de `ORG-COMETA/Vialtros-V1`. No reutilices ese job como evidencia de la
-integración actual. El job `Vialtros-CI` se conectó después al repositorio
-nuevo, pero todavía debe ejecutar con éxito el Jenkinsfile actualizado de esta
-rama.
-
-El Pipeline usa `BRANCH_NAME` para distinguir ramas. Crea un **Multibranch
-Pipeline** nuevo, según la guía [Pipeline de Jenkins](jenkins-pipeline.md), en
-lugar de cambiar el job manual actual:
+La carpeta Jenkins `VIALTROS/VIALTROS` está conectada al repositorio nuevo
+`ORG-COMETA/Vialtros-V1`. Su configuración descubre las ramas de integración y
+publicación y ejecuta el `Jenkinsfile` versionado. La captura más reciente
+mostró dos jobs de rama (`Develop` y `master`) y ningún Pull Request.
 
 | Campo | Valor |
 | --- | --- |
 | Tipo de job | Multibranch Pipeline |
 | Branch source | GitHub |
 | Repositorio | `ORG-COMETA/Vialtros-V1` |
-| Credentials | Ninguna mientras el repositorio sea público. |
+| Credentials | `github-creds` para consultar el repositorio y la API de GitHub. |
 | Filtro de ramas | Incluir `Develop` y `master`. |
 | Script Path | `Jenkinsfile` |
-| Descubrimiento de PR | Desactivado; GitHub Actions valida los Pull Requests. |
+| Pull Requests | GitHub Actions los valida; Jenkins no debe ejecutar código de forks con acceso al Docker Engine de la VPS. |
 
-Jenkins requiere que `Develop` y `master` existan en el remoto. Mantén el job
-`Vialtros-CI` hasta que el Multibranch termine correctamente una ejecución de
-`Develop`; después puedes deshabilitar el job viejo. No almacenes tokens,
-contraseñas ni claves en el repositorio.
+Jenkins requiere que `Develop` y `master` existan en el remoto. No guardes
+tokens, contraseñas ni claves en el repositorio.
 
 ## Evidencias y estado de aceptación
 
-La siguiente evidencia corresponde a una verificación anterior y no garantiza
-el estado actual del servidor. Repite estas comprobaciones antes de considerar
-la instancia lista. Según el registro y la salida de consola compartidos, se verificaron acceso SSH,
-Docker, Docker Compose, Jenkins en ejecución, acceso a la UI por túnel SSH,
-activación del plugin Docker Pipeline y un checkout exitoso de `Develop` desde
-GitHub. En Jenkins también se configuraron las credenciales `github-creds` y
-`dockerhub-creds`; no se incluyen sus valores. La salida `SUCCESS` corresponde
-al job de verificación manual, que comprobó el checkout y que Jenkins puede
-ejecutar Docker/Compose. No ejecutó el `Jenkinsfile` completo; ese pipeline se
-valida en las tareas de CI/CD relacionadas. Adjunta al ticket las capturas
-originales sin secretos.
-
-El build #7 de `fix/20-jenkins-test-image-env` es evidencia histórica del
-pipeline anterior: construyó las imágenes, pasó las 30 pruebas del backend y
-publicó `junit.xml`. No valida el Jenkinsfile actual, el stage Delivery ni el
-despliegue en la VPS; esos pasos requieren una nueva ejecución después de
-configurar el Multibranch.
+La evidencia compartida confirma el dashboard Jenkins y la indexación de las
+ramas `Develop` y `master` del repositorio nuevo. El build exitoso #4 de
+`Develop` ejecutó el `Jenkinsfile`: pasó las pruebas, construyó imágenes y
+completó el despliegue de staging con Compose. No se debe usar como evidencia
+el checkout histórico del repositorio anterior.
 
 | Criterio | Estado con la información disponible |
 | --- | --- |
-| Servidor cloud aprovisionado y accesible | Verificado por SSH; adjuntar captura de conexión y recursos |
-| Docker y Docker Compose | Reportados como instalados y comprobados; volver a capturar la salida en el servidor actual |
-| Jenkins operativo y UI segura | Históricamente `/login` respondió 200 por HTTPS mediante Nginx; volver a comprobar TLS y acceso administrativo |
-| Plugins del manifiesto | Pendiente de confirmar e instalar en el volumen persistente existente |
-| Panel de administración | Dashboard visible en la sesión de configuración; adjuntar captura sin datos personales |
-| Conexión al repositorio nuevo | `Vialtros-CI` apunta a `ORG-COMETA/Vialtros-V1`; falta un build exitoso del Jenkinsfile actualizado |
-| Credenciales | La clonación HTTPS del repositorio público no necesita secreto; las credenciales privadas solo se agregan cuando una etapa las requiera |
-| Entorno preparado para el pipeline CI/CD | El Docker socket está montado según la configuración registrada; volver a ejecutar `docker version` desde el nuevo Multibranch |
-| Proveedor, recursos, instalación y configuración documentados | Documentados en este runbook; adjuntar capturas del proveedor y de la operación |
+| Servidor cloud aprovisionado y accesible | Acceso SSH al VPS confirmado; adjuntar captura de proveedor y recursos. |
+| Docker, Compose y Jenkins operativos | Jenkins ejecutó el pipeline completo de `Develop` y desplegó staging; conservar la salida del build. |
+| UI de Jenkins | Dashboard visible; ocultar usuario y cualquier dato de cuenta en las capturas. |
+| Conexión al repositorio actual | Multibranch indexa `ORG-COMETA/Vialtros-V1` y muestra `Develop` y `master`. |
+| Delivery de staging | Build #4 de `Develop` exitoso; Compose dejó frontend, backend y PostgreSQL saludables. |
+| Delivery de producción | Pendiente de comprobar en la salida del build de `master`; no inferirlo solo por su estado general verde. |
+| Webhook push | Ping respondió HTTP 200; falta confirmar que un push real origine un build. |
+| Plugins, recursos y configuración documentados | Mantener las capturas de instalación y operación como evidencia de la entrega. |
 
 Capturas recomendadas para el issue: resumen de instancia y recursos del VPS,
 `cat /etc/os-release`, `docker version`, `docker compose version`, salida de
-`docker ps` con nombres/IP ocultos, dashboard de Jenkins sin mostrar datos de
-usuario o contraseñas, URL HTTPS con certificado válido, plugins instalados y
-el Console Output del job `Vialtros-CI-CD/Develop` con checkout del repositorio
-nuevo, versiones de Docker/Compose, etapas verdes y `SUCCESS`. También adjunta
-la evidencia SSH/recursos y el panel del VPS. Guarda las capturas fuera del
-repositorio y oculta direcciones IP y datos personales.
+`docker ps` con nombres/IP ocultos, dashboard de Jenkins sin datos personales,
+URL HTTPS con certificado válido, plugins instalados y el Console Output de
+`VIALTROS/VIALTROS/Develop` con etapas verdes y `SUCCESS`. Adjunta también la
+salida del build de `master` para verificar Delivery de producción. Guarda las
+capturas fuera del repositorio y oculta direcciones IP y datos personales.
 
 ## Referencias
 
