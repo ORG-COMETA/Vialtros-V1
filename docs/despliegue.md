@@ -68,12 +68,13 @@ en el repositorio y la producción se sirve desde la VPS. No se crea una segunda
 publicación del frontend.
 
 La rama de trabajo actualiza el pipeline Jenkins con Build, Test, Docker Build
-y Delivery con aprobación manual para `master`. La VPS ya está desplegada con
-Compose, pero el checkout activo es el repositorio anterior; primero se debe
-integrar y validar el código del repositorio nuevo. Antes de habilitar Delivery,
-configura en Jenkins la credencial Secret file `vialtros-production-env` con el
-`.env` de producción. El stage usa el proyecto existente `vialtros`, verifica
-el volumen y la red, y actualiza solo backend/frontend con `--no-deps`.
+y Delivery automático para `master` después de las validaciones. La VPS ya está
+desplegada con Compose, pero el checkout activo es el repositorio anterior;
+primero se debe integrar y validar el código del repositorio nuevo. Antes de
+habilitar Delivery, configura en Jenkins la credencial Secret file
+`vialtros-production-env` con el `.env` de producción. El stage usa el proyecto
+existente `vialtros`, verifica el volumen y la red, y actualiza solo
+backend/frontend con `--no-deps`.
 `deploy-apache.yml` queda como documentación de un flujo heredado, no como
 mecanismo de publicación vigente.
 

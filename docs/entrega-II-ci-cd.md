@@ -10,11 +10,11 @@ Jenkins o en la VPS.
 | Criterio | Evidencia en Vialtros | Estado |
 | --- | --- | --- |
 | Servidor Jenkins instalado y accesible | [Guía del servidor](jenkins-servidor-cloud.md); la sesión de Jenkins se verificó previamente. | Verificar nuevamente al preparar la demostración. |
-| Conexión al repositorio nuevo | Job Jenkins configurado para `ORG-COMETA/Vialtros-V1`; CI de GitHub está versionado en `.github/workflows/`. | La conexión manual existe; falta el Multibranch y webhook para los builds automáticos. |
-| Pipeline reproducible | [`Jenkinsfile`](../Jenkinsfile) versionado con Checkout, Build, Test, Docker Build y Delivery con aprobación manual para `master`. | Preparado en esta rama; falta lint/ejecución en Jenkins y configurar la credencial de producción. |
-| Pruebas automatizadas | Jenkins ejecuta Django y React; GitHub Actions ejecuta backend, frontend y Compose con PostgreSQL. | Código preparado; adjuntar resultado verde del commit integrado. |
-| Construcción de imágenes | Jenkins etiqueta backend y frontend con el SHA del commit. | Preparado en esta rama; falta ejecución exitosa en Jenkins. |
-| Entrega con Docker Compose en la VPS | Compose ejecuta la aplicación y PostgreSQL detrás de Nginx; se identificó el volumen persistente. | Delivery versionado con `--no-deps` para no reiniciar PostgreSQL; pendiente de aprobación, credencial Jenkins y primera ejecución tras integrar el cambio. La VPS sigue en el repositorio anterior. |
+| Conexión al repositorio nuevo | Multibranch Jenkins conectado a `ORG-COMETA/Vialtros-V1`; CI de GitHub está versionado en `.github/workflows/`. | Jenkins clonó y ejecutó `master` manualmente; falta confirmar que el webhook dispare builds al recibir cambios. |
+| Pipeline reproducible | [`Jenkinsfile`](../Jenkinsfile) versionado con Checkout, Build, Test, Docker Build y Delivery automático en `master` después de las validaciones. | El build de Jenkins en `master` pasó hasta Docker Build; el Delivery automático se comprobará después de integrar esta actualización. |
+| Pruebas automatizadas | Jenkins ejecuta Django y React; GitHub Actions ejecuta backend, frontend y Compose con PostgreSQL. | En el build de `master` se aprobaron 30 pruebas Django y 159 pruebas Jest. |
+| Construcción de imágenes | Jenkins etiqueta backend y frontend con el SHA del commit. | En el build de `master` se construyeron ambas imágenes con la etiqueta `sha-8ebb64a88d91`. |
+| Entrega con Docker Compose en la VPS | Compose ejecuta la aplicación y PostgreSQL detrás de Nginx; se identificó el volumen persistente. | El Jenkinsfile usa `--no-deps` para no reiniciar PostgreSQL; se agregó la credencial requerida y falta confirmar una ejecución automática exitosa. La VPS sigue en el repositorio anterior hasta completar esa validación. |
 | Manual técnico y demostración | Guías Jenkins, Compose y despliegue; este control de criterios. | Manual actualizado; faltan captura y demostración del pipeline y entrega final. |
 
 ### Auditoría de la VPS (10 de diciembre de 2026)
@@ -60,8 +60,9 @@ La secuencia prevista en esta rama es:
 3. Pruebas Django y React; el reporte JUnit del backend se publica en Jenkins.
 4. Construcción de las imágenes `vialtros-backend:sha-<commit>` y
    `vialtros-frontend:sha-<commit>`.
-5. Delivery controlado desde la rama aprobada, con aprobación manual antes de
-   tocar producción. Esta etapa se completa después de confirmar la VPS.
+5. Delivery automático en `master` una vez pasen las pruebas y se construyan las
+   imágenes. GitHub debe proteger `master` y exigir PR revisada y checks verdes;
+   Compose actualiza backend/frontend sin reiniciar PostgreSQL.
 
 GitHub Actions sigue validando Pull Requests y pushes. Jenkins no debe construir
 código de Pull Requests de forks porque su Docker Engine está conectado al
@@ -98,12 +99,13 @@ En Jenkins se deberá:
    instancia existente y reiniciarla si Jenkins lo solicita.
 2. Crear un Multibranch Pipeline para `https://github.com/ORG-COMETA/Vialtros-V1.git`,
    incluir `Develop` y `master`, y desactivar descubrimiento de PRs de forks.
-3. Añadir un webhook de GitHub con secreto compartido. El webhook debe generar
+3. Añadir un webhook de GitHub con secreto compartido y verificar que genere
    builds de las ramas configuradas.
 4. Crear `vialtros-production-env` como credencial **Secret file** con el `.env`
    de producción. No pegarlo en el repositorio ni en el chat.
-5. El stage de `master` solicita aprobación antes de ejecutar Compose; validar
-   esa aprobación en una primera ventana de mantenimiento.
+5. Proteger `master` para que solo reciba cambios aprobados por PR y con checks
+   exitosos. Jenkins ejecutará Compose automáticamente al validar esa rama;
+   observar la primera actualización y confirmar la salud de los servicios.
 
 En GitHub se deberá proteger `Develop` y `master`, exigir los checks de GitHub
 Actions y aprobar cambios a `master` antes de que Jenkins pueda solicitar el
@@ -115,8 +117,8 @@ despliegue.
 - Build de `Develop` mostrando Checkout, Build, Test y Docker Build en verde.
 - JUnit de Django y resumen de pruebas de React en Jenkins.
 - Etiquetas de las dos imágenes que incluyen el SHA del commit.
-- Ejecución aprobada del stage Delivery y `docker compose ps` saludable en la
-  VPS, sin modificar ni borrar el volumen PostgreSQL existente.
+- Ejecución exitosa automática del stage Delivery y `docker compose ps`
+  saludable en la VPS, sin modificar ni borrar el volumen PostgreSQL existente.
 - Aplicación HTTPS abierta, con respuesta de API y una comprobación de
   WebSocket si se usa tracking en tiempo real.
 - Captura sin secretos ni datos personales para el informe.
