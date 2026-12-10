@@ -97,6 +97,13 @@ describe("LandingPage", () => {
     jest.useRealTimers();
   });
 
+  it("DEMO CI: verifica intencionalmente una cantidad incorrecta de imágenes", async () => {
+    const view = await renderLanding();
+    // Esta aserción es deliberadamente incorrecta para demostrar un check rojo.
+    expect(view.container.querySelectorAll(".vt-lp-hero-slide")).toHaveLength(3);
+    await view.unmount();
+  });
+
   it("falls back to the poster on video errors and honors reduced-motion preference", async () => {
     const view = await renderLanding();
     const video = view.container.querySelector("video");
