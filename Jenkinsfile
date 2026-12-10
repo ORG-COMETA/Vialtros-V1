@@ -177,7 +177,17 @@ PY
 
             post {
                 always {
-                    junit testResults: 'backend/test-reports/junit.xml', allowEmptyResults: false
+                    script {
+                        def report = 'backend/test-reports/junit.xml'
+                        if (fileExists(report)) {
+                            junit testResults: report, allowEmptyResults: false
+                            archiveArtifacts artifacts: report, fingerprint: true
+                        } else if (currentBuild.currentResult == 'SUCCESS') {
+                            error('Las pruebas finalizaron sin generar el reporte JUnit esperado.')
+                        } else {
+                            echo 'No se publicó JUnit porque las pruebas fallaron antes de generar el reporte.'
+                        }
+                    }
                 }
             }
         }
