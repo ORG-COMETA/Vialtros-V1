@@ -14,8 +14,8 @@ consideres una configuración de producción.
 
 El [diagrama de despliegue local](arquitectura.md#diagrama-de-despliegue-local)
 muestra los nodos, artefactos, puertos y conexiones definidos en
-`docker-compose.yml`. Los workflows de GitHub descritos abajo son alcances
-distintos: publicar el frontend en Pages no despliega la API ni PostgreSQL.
+`docker-compose.yml`. La VPS con Compose y Nginx es el único destino de
+producción documentado.
 
 ## Estado comprobado de la VPS
 
@@ -60,9 +60,12 @@ genérica para desplegar toda la plataforma en producción:
 
 | Workflow | Disparador | Alcance |
 | --- | --- | --- |
-| `.github/workflows/deploy.yml` | Push a `master` | Construye y publica el frontend en GitHub Pages; no despliega el backend. |
 | `.github/workflows/deploy-apache.yml` | Manual (`workflow_dispatch`) | Workflow heredado para Apache/systemd; no corresponde al runtime Compose/Nginx auditado y no debe usarse para esta VPS. |
 | `.github/workflows/backend.yml` | Workflow reutilizable (`workflow_call`) | Validación de build, checks, pruebas y arranque del contenedor backend; no es un workflow de publicación. |
+
+El workflow de GitHub Pages se retiró porque el sitio Pages no está habilitado
+en el repositorio y la producción se sirve desde la VPS. No se crea una segunda
+publicación del frontend.
 
 La rama de trabajo actualiza el pipeline Jenkins con Build, Test, Docker Build
 y Delivery con aprobación manual para `master`. La VPS ya está desplegada con
