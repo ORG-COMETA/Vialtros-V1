@@ -229,7 +229,7 @@ lugar de cambiar el job manual actual:
 | Branch source | GitHub |
 | Repositorio | `ORG-COMETA/Vialtros-V1` |
 | Credentials | Ninguna mientras el repositorio sea público. |
-| Filtro de ramas | `^(Develop|master)$` |
+| Filtro de ramas | Incluir `Develop` y `master`. |
 | Script Path | `Jenkinsfile` |
 | Descubrimiento de PR | Desactivado; GitHub Actions valida los Pull Requests. |
 

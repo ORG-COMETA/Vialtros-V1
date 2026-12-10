@@ -72,7 +72,7 @@ construya `Develop` y `master` al recibir cambios:
 | Branch source | GitHub |
 | Repositorio | `ORG-COMETA/Vialtros-V1` |
 | Credentials | Ninguna mientras el repositorio sea público. |
-| Discover branches | Activado; filtra con la expresión `^(Develop|master)$`. |
+| Discover branches | Activado; incluye las ramas `Develop` y `master`. |
 | Script Path | `Jenkinsfile` |
 | Discover pull requests | Desactivado, incluidas las PR de forks. GitHub Actions valida las PR. |
 
