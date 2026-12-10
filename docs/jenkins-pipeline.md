@@ -1,105 +1,134 @@
 # Pipeline de Jenkins
 
-El archivo [`Jenkinsfile`](../Jenkinsfile) define el pipeline de Vialtros como
-código. El pipeline realiza el checkout del repositorio y construye las
-imágenes Docker del backend y del frontend.
-El aprovisionamiento y acceso seguro del controlador están en la guía del
-[servidor cloud para Jenkins](jenkins-servidor-cloud.md).
+El pipeline está versionado en [`Jenkinsfile`](../Jenkinsfile). Jenkins valida
+el backend y el frontend, ejecuta sus pruebas y construye imágenes identificadas
+por el SHA del commit. La configuración del controlador está en la guía del
+[servidor cloud](jenkins-servidor-cloud.md).
 
-## Etapas actuales
+## Etapas del pipeline
 
-El pipeline usa sintaxis Declarative, solicita cualquier agente disponible con
-`agent any` y ejecuta `checkout scm` dentro de `stage('Checkout')`. La opción
-`skipDefaultCheckout()` evita que Jenkins haga también el checkout automático
-antes de esa etapa. `checkout scm` toma el repositorio y la revisión asociados
-al job, en lugar de incluir una URL o credenciales en el archivo. `Build`
-construye las imágenes `vialtros-backend:<tag>` y
-`vialtros-frontend:<tag>` con sus Dockerfiles. El tag combina los primeros 12
-caracteres de `GIT_COMMIT` (o `BUILD_NUMBER` si no hay revisión) con el
-identificador de esa ejecución de Jenkins.
+```mermaid
+flowchart TD
+    A["1. Checkout<br/>revisión asociada al build"] --> B["2. Build<br/>Django check + build React"]
+    B --> C["3. Test<br/>backend Django + frontend Jest"]
+    C --> D["4. Docker Build<br/>imágenes backend y frontend con tag SHA"]
+    D --> E{"5. Delivery<br/>solo master; aprobación manual"}
+    E -->|"aprobar"| F["Compose actualiza backend y frontend"]
+    E -->|"rechazar"| G["sin cambios en producción"]
+```
 
-El registro y el namespace se leen de `DOCKER_REGISTRY` y
-`DOCKER_IMAGE_NAMESPACE`, variables configuradas en el job de Jenkins. Si
-también se define `DOCKER_CREDENTIALS_ID`, el pipeline obtiene la credencial
-Username/Password desde Jenkins, inicia sesión solo durante el build y cierra
-la sesión en un bloque `finally`. Los valores sensibles nunca están escritos
-en el Jenkinsfile. Si no se configuran esas variables, las imágenes se crean
-con nombres locales (`vialtros-backend:<tag>` y `vialtros-frontend:<tag>`).
+| Fase | Qué ejecuta | Evidencia |
+| --- | --- | --- |
+| Checkout | Clona la revisión del job, registra el SHA y comprueba Docker Engine. | SHA en la consola de Jenkins. |
+| Build · Backend | Instala las dependencias de `backend/requirements.lock` con hash y ejecuta `python manage.py check`. | Salida de `pip` y resultado del system check. |
+| Build · Frontend | Ejecuta `npm ci --ignore-scripts` y `npm run build` con Node.js 22. | Resultado de compilación de React. |
+| Test · Backend | Ejecuta `python manage.py test` sobre la base de pruebas de Django y publica JUnit cuando se genera el reporte. | Conteo en consola y **Test Result** en Jenkins. |
+| Test · Frontend | Ejecuta `npm test -- --watchAll=false --passWithNoTests`. | Conteo de pruebas Jest en la consola. |
+| Docker Build | Construye `vialtros-backend:sha-<12 caracteres>` y `vialtros-frontend:sha-<12 caracteres>`, con etiquetas OCI de revisión. | Tags y etiquetas que identifican el SHA completo. |
+| Delivery · Production | Solo en `master`, solicita aprobación manual y actualiza backend/frontend con las imágenes ya construidas. No reinicia PostgreSQL. | Aprobador registrado, imágenes SHA y estado saludable de Compose. |
 
-Si solo se configura una de las variables de autenticación, el pipeline falla
-con un mensaje de configuración antes de construir. Si un `docker build`
-falla, Jenkins conserva el código de salida y marca el pipeline como fallido.
+En Vialtros no existe un Dockerfile propio para PostgreSQL: Compose usa la
+imagen oficial `postgres:16-alpine`. Por eso Jenkins construye dos imágenes de
+la aplicación, no una tercera imagen de base de datos. La entrega usa el proyecto
+Compose `vialtros`, la red `vialtros_vialtros-network` y verifica que existe el
+volumen `vialtros_postgres_data`. `up --no-deps` actualiza únicamente backend y
+frontend; el servicio de base de datos y su volumen quedan fuera de la operación.
 
-Después del checkout, la etapa **Test - Backend** reutiliza la imagen de backend
-construida en `Build`:
+El frontend de producción requiere `REACT_APP_API_URL` con `https://` y
+`REACT_APP_WS_URL` con `wss://`. Para pruebas de ramas se permiten los valores
+locales predeterminados. Las claves de Maps/Mapbox se pueden configurar como
+variables del job; se compilan en el frontend y son visibles desde el navegador.
 
-1. Instala `unittest-xml-reporting` dentro del contenedor de pruebas.
-2. Ejecuta toda la suite con `python manage.py test`.
-3. Genera `backend/test-reports/junit.xml`.
-4. Publica el XML con el plugin JUnit y lo conserva como artefacto del build.
+## Cómo ejecutan herramientas las etapas
 
-El comando de pruebas conserva el código de salida de Django. Si una prueba
-falla, la etapa falla y Jenkins detiene el pipeline. La validación sigue el
-mismo comando de backend que usa el [workflow de CI de GitHub Actions](ci-checks.md).
-El agente necesita Git, Docker CLI y acceso a un daemon Docker. Python, Node y
-las dependencias se instalan dentro de las imágenes durante el build.
-Al terminar, el pipeline elimina las imágenes construidas para no acumularlas
-en el daemon Docker del agente.
+Jenkins comparte su espacio de trabajo dentro de `/var/jenkins_home` y usa el
+Docker Engine del servidor mediante el socket. Para ejecutar Python y Node en
+contenedores temporales, el Jenkinsfile localiza ese montaje y comparte solo el
+volumen o ruta de `JENKINS_HOME`; los contenedores de pruebas no reciben el
+socket Docker. Así sus reportes quedan dentro del workspace y Jenkins puede
+publicarlos.
 
-## Configurar el job
+El stage **Docker Build** corre después de las pruebas. Las imágenes se etiquetan
+con el commit y se construyen en el mismo Docker Engine disponible para el
+controlador. No se publican a Docker Hub ni GHCR. Las imágenes de ramas distintas
+de `master` se eliminan al terminar; las de `master` se conservan para el paso
+de entrega y recuperación.
 
-Se recomienda **Multibranch Pipeline** para que Jenkins detecte ramas y use el
-Jenkinsfile de cada una. Para probar solo una rama también se puede crear un
-job **Pipeline** con definición **Pipeline script from SCM**.
+## Configurar Jenkins
 
-Configura estos valores en Jenkins:
+El job actual `Vialtros-CI` es un Pipeline de rama única. Conserva ese job hasta
+que el nuevo pase una ejecución completa. Crea un job **Multibranch Pipeline**
+llamado `Vialtros-CI-CD` para que Jenkins defina `BRANCH_NAME` correctamente y
+construya `Develop` y `master` al recibir cambios:
 
 | Campo | Valor |
 | --- | --- |
-| SCM | Git |
-| Repository URL | `https://github.com/ORG-COMETA/Vialtros-V1.git` |
-| Credentials | Ninguna si el repositorio es público; para uno privado, selecciona una credencial creada en Jenkins. |
-| Branch (job Pipeline) | `*/Develop` para la rama de integración; sustituye `Develop` por otra rama publicada si quieres validarla. En Multibranch, configura el descubrimiento de ramas y Pull Requests. |
+| Branch source | GitHub |
+| Repositorio | `ORG-COMETA/Vialtros-V1` |
+| Credentials | Ninguna mientras el repositorio sea público. |
+| Discover branches | Activado; filtra con la expresión `^(Develop|master)$`. |
 | Script Path | `Jenkinsfile` |
-| Agent | Un agente Linux/Unix conectado con un executor disponible, Git, Docker CLI y acceso al Docker Engine. |
+| Discover pull requests | Desactivado, incluidas las PR de forks. GitHub Actions valida las PR. |
 
-Para que Jenkins encuentre una rama, debe estar publicada en el remoto antes de
-escanearla. El job usa la revisión seleccionada por Jenkins y no requiere
-editar `Develop`. El pipeline construye ambas imágenes, pero no las publica en
-un registro.
+Jenkins monta el socket Docker del servidor, así que no ejecutes código de PR
+en ese controlador. Las pruebas de PR continúan en GitHub Actions. Protege
+`Develop` y `master` para que Jenkins solo construya código revisado.
 
-Para autenticación contra un registro, define en la configuración del job:
+En **Manage Jenkins → System → Global properties → Environment variables**
+configura las URL públicas que Nginx enruta en la VPS auditada:
 
-| Variable | Valor |
+| Nombre | Valor requerido para producción |
 | --- | --- |
-| `DOCKER_REGISTRY` | Host del registro, por ejemplo `docker.io`; se configura junto con `DOCKER_CREDENTIALS_ID` para iniciar sesión. |
-| `DOCKER_IMAGE_NAMESPACE` | Namespace o usuario que prefija las imágenes; puede quedar vacío para builds locales |
-| `DOCKER_CREDENTIALS_ID` | ID de una credencial Jenkins de tipo Username with password |
+| `REACT_APP_API_URL` | `https://vialtros.tech/api` |
+| `REACT_APP_WS_URL` | `wss://vialtros.tech/ws` |
+| `REACT_APP_GOOGLE_MAPS_API_KEY` | Opcional; clave restringida por dominio y API. |
+| `REACT_APP_GOOGLE_MAPS_MAP_ID` | Opcional. |
+| `REACT_APP_GOOGLE_ROUTES_API_KEY` | Opcional; restringe la clave por dominio y API. |
+| `REACT_APP_MAPBOX_TOKEN` | Opcional; usa restricciones de navegador. |
 
-`DOCKER_REGISTRY` y `DOCKER_CREDENTIALS_ID` deben configurarse juntos o dejarse
-ambos vacíos. `DOCKER_IMAGE_NAMESPACE` puede usarse por separado para prefijar
-las etiquetas locales. La contraseña nunca se incluye en el repositorio ni en
-los argumentos del comando `docker build`.
+No copies credenciales de base de datos ni secretos de servidor a estas
+propiedades. Jenkins rechazará la construcción de `master` si las URL de API o
+WebSocket siguen apuntando a `localhost` o no usan HTTPS.
 
-El checkout requiere conectividad al repositorio y permisos de lectura si es
-privado.
+El stage Delivery requiere la credencial Jenkins **Secret file** con el ID
+`vialtros-production-env`, cuyo contenido es el `.env` de producción. No guardes
+esa copia en Git ni la pegues en la consola del build. El archivo solo se
+inyecta durante Delivery. La aprobación manual se pide después de validar y
+construir las imágenes de `master`.
 
-## Comprobar checkout y build
+El manifiesto de plugins está en [`infra/jenkins/plugins.txt`](../infra/jenkins/plugins.txt).
+Un volumen `JENKINS_HOME` ya inicializado no instala automáticamente los plugins
+agregados al manifiesto. Verifica e instala los plugins requeridos desde
+**Manage Jenkins → Plugins**, reinicia cuando Jenkins lo solicite y confirma
+que el job Multibranch aparece antes de desactivar el job anterior.
 
-1. Guarda la configuración del job y ejecuta **Build Now** (o **Scan Multibranch Pipeline Now** y luego la rama).
-2. Confirma que el stage view muestra `Checkout`, `Build` y `Test - Backend`.
-3. En la consola, confirma que ambos builds terminan y que las pruebas backend generan el reporte JUnit.
-4. Si configuraste el registro, confirma que el login aparece enmascarado y que el logout se ejecuta al terminar.
-5. Confirma que las imágenes construidas se eliminan al finalizar el pipeline.
-6. Para revisar el manejo de errores, provoca un fallo de build en una rama de prueba y confirma que Jenkins marca el pipeline como fallido.
+## Disparador desde GitHub
 
-La ejecución se considera correcta cuando el checkout, ambos builds y las
-pruebas backend terminan con éxito, y el reporte aparece en **Test Result**. El
-agente necesita acceso de red al repositorio y a los registros de imágenes y
-dependencias usados por los Dockerfiles.
+La configuración del webhook se hace en GitHub, no en el Jenkinsfile. Añade un
+webhook en **Settings → Webhooks** del repositorio nuevo con:
 
-## Referencias oficiales
+- Payload URL: `https://jenkins.vialtros.tech/github-webhook/`
+- Content type: `application/json`
+- Secret: el mismo secreto aleatorio creado como credencial Jenkins.
+- Eventos: **Pushes**.
 
-- [Using a Jenkinsfile](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/): sintaxis Declarative y uso de `checkout scm`.
-- [Pipeline as Code](https://www.jenkins.io/doc/book/pipeline/pipeline-as-code/): Multibranch Pipeline y checkout de la revisión origen.
-- [Pipeline Syntax](https://www.jenkins.io/doc/book/pipeline/syntax/): opción `skipDefaultCheckout`.
+El job Multibranch debe descubrir `Develop` y `master`. Mantén activado el
+sondeo periódico como respaldo mientras confirmas que el webhook llega a
+Jenkins. Nunca pegues el secreto en el repositorio, en logs o en este documento.
+
+## Comprobar las etapas actuales
+
+Desde Jenkins, ejecuta **Scan Multibranch Pipeline Now** y luego el build de
+`Develop`. La vista debe mostrar Checkout, los dos Build, los dos Test y Docker
+Build. Confirma JUnit cuando se genere, el conteo React y los tags en consola.
+El build de `master` añade Delivery y espera aprobación; rechazar o cancelar esa
+entrada no modifica producción. La primera ejecución de producción debe hacerse
+con una ventana breve de mantenimiento: Compose reemplaza backend/frontend y
+espera sus healthchecks antes de concluir.
+
+## Referencias
+
+- [Jenkinsfile](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/)
+- [Multibranch Pipeline](https://www.jenkins.io/doc/book/pipeline/multibranch/)
+- [Webhook del plugin GitHub](https://plugins.jenkins.io/github/)
+- [GitHub Branch Source](https://plugins.jenkins.io/github-branch-source/)
