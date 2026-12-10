@@ -3,6 +3,8 @@
 Guías de referencia para desarrollar, ejecutar y mantener Vialtros. El
 [README principal](../README.md) es el punto de entrada para una primera
 instalación; esta página organiza el detalle técnico sin repetir esos pasos.
+El borrador de la [Wiki del proyecto](wiki/README.md) organiza la información
+para presentarla a usuarios y colaboradores.
 
 ## Arquitectura y aplicación
 
