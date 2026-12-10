@@ -46,7 +46,13 @@ Docker Engine del servidor mediante el socket. Para ejecutar Python y Node en
 contenedores temporales, el Jenkinsfile localiza ese montaje y comparte solo el
 volumen o ruta de `JENKINS_HOME`; los contenedores de pruebas no reciben el
 socket Docker. Así sus reportes quedan dentro del workspace y Jenkins puede
-publicarlos.
+publicarlos. Esto evita depender de que las rutas del workspace sean idénticas
+dentro del controlador y del daemon Docker.
+
+El publicador JUnit conserva el error original cuando una prueba falla antes de
+crear el XML. Si las pruebas terminan correctamente pero no generan el reporte,
+el pipeline falla con un mensaje explícito. Los reportes existentes se publican
+en **Test Result** y se archivan con el build.
 
 El stage **Docker Build** corre después de las pruebas. Las imágenes se etiquetan
 con el commit y se construyen en el mismo Docker Engine disponible para el
@@ -66,7 +72,7 @@ construya `Develop` y `master` al recibir cambios:
 | Branch source | GitHub |
 | Repositorio | `ORG-COMETA/Vialtros-V1` |
 | Credentials | Ninguna mientras el repositorio sea público. |
-| Discover branches | Activado; filtra con la expresión `^(Develop|master)$`. |
+| Discover branches | Activado; incluye las ramas `Develop` y `master`. |
 | Script Path | `Jenkinsfile` |
 | Discover pull requests | Desactivado, incluidas las PR de forks. GitHub Actions valida las PR. |
 

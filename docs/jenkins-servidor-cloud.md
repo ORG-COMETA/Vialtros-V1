@@ -229,7 +229,7 @@ lugar de cambiar el job manual actual:
 | Branch source | GitHub |
 | Repositorio | `ORG-COMETA/Vialtros-V1` |
 | Credentials | Ninguna mientras el repositorio sea público. |
-| Filtro de ramas | `^(Develop|master)$` |
+| Filtro de ramas | Incluir `Develop` y `master`. |
 | Script Path | `Jenkinsfile` |
 | Descubrimiento de PR | Desactivado; GitHub Actions valida los Pull Requests. |
 
@@ -251,6 +251,12 @@ al job de verificación manual, que comprobó el checkout y que Jenkins puede
 ejecutar Docker/Compose. No ejecutó el `Jenkinsfile` completo; ese pipeline se
 valida en las tareas de CI/CD relacionadas. Adjunta al ticket las capturas
 originales sin secretos.
+
+El build #7 de `fix/20-jenkins-test-image-env` es evidencia histórica del
+pipeline anterior: construyó las imágenes, pasó las 30 pruebas del backend y
+publicó `junit.xml`. No valida el Jenkinsfile actual, el stage Delivery ni el
+despliegue en la VPS; esos pasos requieren una nueva ejecución después de
+configurar el Multibranch.
 
 | Criterio | Estado con la información disponible |
 | --- | --- |
