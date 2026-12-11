@@ -48,6 +48,14 @@ def runWorkspaceContainer(String image, String directory, String command, List<S
 pipeline {
     agent any
 
+    parameters {
+        booleanParam(
+            name: 'SIMULATE_STAGING_SMOKE_FAILURE',
+            defaultValue: false,
+            description: 'Solo para validar rollback: fuerza un fallo de smoke check en Develop. No afecta master ni producción.'
+        )
+    }
+
     options {
         skipDefaultCheckout()
         disableConcurrentBuilds()
@@ -268,7 +276,8 @@ PY
                     ]) {
                         withEnv([
                             "BACKEND_IMAGE=${backendImage}",
-                            "FRONTEND_IMAGE=${frontendImage}"
+                            "FRONTEND_IMAGE=${frontendImage}",
+                            "SIMULATE_STAGING_SMOKE_FAILURE=${params.SIMULATE_STAGING_SMOKE_FAILURE ? 'true' : 'false'}"
                         ]) {
                             sh(
                                 label: 'Deploy tested images to staging with Compose',
@@ -277,6 +286,16 @@ PY
 
                                     previous_backend_image="$(docker inspect --format '{{.Config.Image}}' vialtros-staging-backend 2>/dev/null || true)"
                                     previous_frontend_image="$(docker inspect --format '{{.Config.Image}}' vialtros-staging-frontend 2>/dev/null || true)"
+
+                                    if [ "${SIMULATE_STAGING_SMOKE_FAILURE:-false}" = true ]; then
+                                        if [ -z "$previous_backend_image" ] || [ -z "$previous_frontend_image" ] \
+                                            || ! docker image inspect "$previous_backend_image" >/dev/null 2>&1 \
+                                            || ! docker image inspect "$previous_frontend_image" >/dev/null 2>&1; then
+                                            echo 'Prueba de rollback abortada antes del despliegue: no hay imágenes anteriores de staging disponibles.' >&2
+                                            exit 1
+                                        fi
+                                        echo 'Simulación de fallo de smoke check activada solo para staging.'
+                                    fi
 
                                     restore_previous_images() {
                                         if [ -n "$previous_backend_image" ] && [ -n "$previous_frontend_image" ] \
@@ -289,6 +308,12 @@ PY
                                                     --file docker-compose.yml \
                                                     --env-file "$STAGING_ENV_FILE" \
                                                     up --detach --no-deps --wait --wait-timeout 300 backend frontend
+                                            echo 'Restauración de las imágenes anteriores de staging completada; Compose las marcó saludables.'
+                                            docker compose \
+                                                --project-name vialtros-staging \
+                                                --file docker-compose.yml \
+                                                --env-file "$STAGING_ENV_FILE" \
+                                                ps backend frontend
                                         else
                                             echo 'No hay dos imágenes anteriores disponibles; se requiere revisar staging manualmente.'
                                         fi
@@ -323,6 +348,7 @@ PY
                                     if ! docker run --rm -i --network host \
                                         -e SMOKE_FRONTEND_URL=https://dev.vialtros.tech/ \
                                         -e SMOKE_API_URL=https://dev.vialtros.tech/api/ \
+                                        -e SIMULATE_STAGING_SMOKE_FAILURE="$SIMULATE_STAGING_SMOKE_FAILURE" \
                                         python:3.14-slim python - <<'PY'
 import os
 import time
@@ -330,7 +356,11 @@ import urllib.error
 import urllib.request
 
 checks = [
-    ("frontend staging", os.environ["SMOKE_FRONTEND_URL"], {200}),
+    (
+        "frontend staging",
+        os.environ["SMOKE_FRONTEND_URL"],
+        {599} if os.environ.get("SIMULATE_STAGING_SMOKE_FAILURE") == "true" else {200},
+    ),
     ("API staging", os.environ["SMOKE_API_URL"], {200, 401, 403}),
 ]
 for name, url, expected in checks:
