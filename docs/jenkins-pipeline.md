@@ -88,6 +88,28 @@ destructivas se debe contar con un respaldo de base de datos y un procedimiento
 de restauración probado; Jenkins no debe restaurar datos automáticamente tras
 un error de aplicación.
 
+### Prueba controlada del rollback en staging
+
+El parámetro `SIMULATE_STAGING_SMOKE_FAILURE` está desactivado por defecto y
+solo afecta la entrega de la rama `Develop`. Al activarlo, el despliegue a
+staging ocurre normalmente, pero el smoke check exige intencionalmente el
+código HTTP reservado `599` para el frontend. Como el sitio responde `200`, la
+validación falla y Jenkins ejecuta el mismo bloque de restauración que se usa
+ante un fallo real. El pipeline aborta antes del despliegue si no encuentra las
+dos imágenes anteriores de staging. La etapa de producción no consulta ni usa
+este parámetro.
+
+Para ejecutar la prueba, usa **Build with Parameters** en el job `Develop`,
+marca `SIMULATE_STAGING_SMOKE_FAILURE` y ejecuta el build. El resultado esperado
+es un build fallido después del mensaje de smoke check, seguido de
+`Restauración de las imágenes anteriores de staging completada`; Compose debe
+mostrar backend y frontend saludables. La URL de staging debe responder
+frontend `200` y API `200`, `401` o `403`.
+
+Después, ejecuta el job `Develop` con el parámetro desmarcado. Ese build debe
+terminar correctamente y dejar staging desplegado con la revisión vigente. No
+actives el parámetro durante un build de `master`.
+
 `disableConcurrentBuilds()` evita dos ejecuciones simultáneas del mismo job de
 rama. Como `Develop` y `master` despliegan en proyectos Compose, puertos y
 volúmenes distintos, pueden operar en paralelo sin modificar el mismo entorno.
