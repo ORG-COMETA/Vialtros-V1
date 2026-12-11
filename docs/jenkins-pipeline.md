@@ -25,8 +25,8 @@ flowchart TD
 | Test · Backend | Ejecuta `python manage.py test` sobre la base de pruebas de Django y publica JUnit cuando se genera el reporte. | Conteo en consola y **Test Result** en Jenkins. |
 | Test · Frontend | Ejecuta `npm test -- --watchAll=false --passWithNoTests`. | Conteo de pruebas Jest en la consola. |
 | Docker Build | Construye `vialtros-backend:sha-<12 caracteres>` y `vialtros-frontend:sha-<12 caracteres>`, con etiquetas OCI de revisión. | Tags y etiquetas que identifican el SHA completo. |
-| Delivery · Staging | Solo en `Develop`, inicia o actualiza el proyecto Compose `vialtros-staging`, incluida su base de datos aislada. | Servicios saludables, volumen y red propios del proyecto. |
-| Delivery · Production | Solo en `master`, después de que build, pruebas e imágenes hayan pasado, actualiza backend/frontend automáticamente. No reinicia PostgreSQL. | Imágenes SHA y estado saludable de Compose `vialtros`. |
+| Delivery · Staging | Solo en `Develop`, inicia o actualiza el proyecto Compose `vialtros-staging`, incluida su base de datos aislada; después comprueba las URL públicas. | Servicios saludables, volumen y red propios del proyecto; frontend HTTP 200 y API HTTP 200/401/403. |
+| Delivery · Production | Solo en `master`, después de que build, pruebas e imágenes hayan pasado, actualiza backend/frontend automáticamente; después comprueba las URL públicas. No reinicia PostgreSQL. | Imágenes SHA, estado saludable de Compose y frontend/API accesibles. |
 
 En Vialtros no existe un Dockerfile propio para PostgreSQL: Compose usa la
 imagen oficial `postgres:16-alpine`. Jenkins construye las dos imágenes de la
@@ -64,6 +64,34 @@ controlador. No se publican a Docker Hub ni GHCR. Las imágenes de ramas distint
 de `master` se eliminan al terminar; las de `master` se conservan para el paso
 de entrega y recuperación.
 
+## Comprobación y recuperación después del despliegue
+
+Después de que Compose marque los servicios como saludables, Jenkins ejecuta una
+comprobación HTTP por el dominio público del entorno, con hasta tres intentos
+para absorber fallos transitorios de red y errores `5xx`. El frontend debe
+responder `200`; la raíz de la API acepta `200`, `401` o `403`, porque una
+respuesta de autenticación también confirma que Nginx y Django están atendiendo
+la solicitud. Si Compose no logra iniciar los servicios o alguna URL devuelve
+otro estado, el pipeline falla.
+
+Antes de actualizar backend y frontend, Jenkins registra las imágenes que están
+ejecutándose. Ante un fallo de actualización o de la comprobación HTTP, intenta
+restaurar esas dos imágenes con Compose y deja el build como fallido. En la
+primera entrega de un entorno puede no existir una versión anterior; en ese caso
+Jenkins informa que se requiere revisión manual. La base de datos no se revierte
+ni se restaura automáticamente.
+
+El backend ejecuta `migrate` al arrancar. Por eso, cualquier migración que
+acompañe a un cambio debe mantener compatibilidad con la versión anterior si se
+quiere que el rollback de imágenes recupere el servicio. Antes de migraciones
+destructivas se debe contar con un respaldo de base de datos y un procedimiento
+de restauración probado; Jenkins no debe restaurar datos automáticamente tras
+un error de aplicación.
+
+`disableConcurrentBuilds()` evita dos ejecuciones simultáneas del mismo job de
+rama. Como `Develop` y `master` despliegan en proyectos Compose, puertos y
+volúmenes distintos, pueden operar en paralelo sin modificar el mismo entorno.
+
 ## Configurar Jenkins
 
 El Multibranch Pipeline existente está en `VIALTROS/VIALTROS` y descubre las
@@ -76,10 +104,19 @@ de usar una captura en la sustentación.
 | --- | --- |
 | Branch source | GitHub |
 | Repositorio | `ORG-COMETA/Vialtros-V1` |
-| Credentials | `github-creds` para consultar el repositorio/API de GitHub. |
+| Credentials | `github-creds` para consultar el repositorio/API de GitHub y publicar el estado del commit. |
 | Discover branches | Activado; incluye las ramas `Develop` y `master`. |
 | Script Path | `Jenkinsfile` |
 | Pull Requests | GitHub Actions valida las PR; no ejecutes código de forks en el controlador Jenkins, que tiene acceso al Docker Engine de la VPS. |
+
+Si la consola de Jenkins muestra `Could not update commit status` con HTTP 403,
+el build puede terminar correctamente, pero GitHub no recibe el estado de
+Jenkins. Revisa el token guardado en `github-creds`: para un fine-grained token,
+el repositorio necesita `Commit statuses: Read and write`, `Contents: Read` y
+`Metadata: Read`. Para un token clásico, `repo:status` permite escribir estados;
+mantén además el permiso requerido para leer el código del repositorio. Después
+de actualizar la credencial, ejecuta un build y confirma que el estado del
+commit aparece en GitHub. [Permiso requerido por GitHub para crear estados](https://docs.github.com/en/rest/commits/statuses)
 
 Jenkins monta el socket Docker del servidor, así que no ejecutes código de PR
 en ese controlador. Las pruebas de PR continúan en GitHub Actions. Protege
