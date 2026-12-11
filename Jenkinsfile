@@ -275,18 +275,40 @@ PY
                                 script: '''
                                     set -eu
 
+                                    previous_backend_image="$(docker inspect --format '{{.Config.Image}}' vialtros-staging-backend 2>/dev/null || true)"
+                                    previous_frontend_image="$(docker inspect --format '{{.Config.Image}}' vialtros-staging-frontend 2>/dev/null || true)"
+
+                                    restore_previous_images() {
+                                        if [ -n "$previous_backend_image" ] && [ -n "$previous_frontend_image" ] \
+                                            && docker image inspect "$previous_backend_image" >/dev/null 2>&1 \
+                                            && docker image inspect "$previous_frontend_image" >/dev/null 2>&1; then
+                                            echo 'Restaurando las imágenes anteriores de staging.'
+                                            BACKEND_IMAGE="$previous_backend_image" FRONTEND_IMAGE="$previous_frontend_image" \
+                                                docker compose \
+                                                    --project-name vialtros-staging \
+                                                    --file docker-compose.yml \
+                                                    --env-file "$STAGING_ENV_FILE" \
+                                                    up --detach --no-deps --wait --wait-timeout 300 backend frontend
+                                        else
+                                            echo 'No hay dos imágenes anteriores disponibles; se requiere revisar staging manualmente.'
+                                        fi
+                                    }
+
                                     docker compose \
                                         --project-name vialtros-staging \
                                         --file docker-compose.yml \
                                         --env-file "$STAGING_ENV_FILE" \
                                         config --quiet
 
-                                    docker compose \
+                                    if ! docker compose \
                                         --project-name vialtros-staging \
                                         --file docker-compose.yml \
                                         --env-file "$STAGING_ENV_FILE" \
                                         up --detach --remove-orphans --wait --wait-timeout 300 \
-                                        db backend frontend
+                                        db backend frontend; then
+                                        restore_previous_images || true
+                                        exit 1
+                                    fi
 
                                     docker volume inspect vialtros-staging_postgres_data >/dev/null
                                     docker network inspect vialtros-staging_vialtros-network >/dev/null
@@ -297,6 +319,47 @@ PY
                                         --file docker-compose.yml \
                                         --env-file "$STAGING_ENV_FILE" \
                                         ps db backend frontend
+
+                                    if ! docker run --rm -i --network host \
+                                        -e SMOKE_FRONTEND_URL=https://dev.vialtros.tech/ \
+                                        -e SMOKE_API_URL=https://dev.vialtros.tech/api/ \
+                                        python:3.14-slim python - <<'PY'
+import os
+import time
+import urllib.error
+import urllib.request
+
+checks = [
+    ("frontend staging", os.environ["SMOKE_FRONTEND_URL"], {200}),
+    ("API staging", os.environ["SMOKE_API_URL"], {200, 401, 403}),
+]
+for name, url, expected in checks:
+    for attempt in range(1, 4):
+        try:
+            with urllib.request.urlopen(url, timeout=15) as response:
+                status = response.status
+        except urllib.error.HTTPError as response:
+            status = response.code
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            if attempt == 3:
+                raise SystemExit(f"{name} no respondió tras 3 intentos: {error}") from error
+            print(f"{name}: intento {attempt}/3 sin respuesta; se reintentará")
+            time.sleep(5)
+            continue
+
+        print(f"{name}: HTTP {status}")
+        if status in expected:
+            break
+        if status >= 500 and attempt < 3:
+            print(f"{name}: intento {attempt}/3 devolvió HTTP {status}; se reintentará")
+            time.sleep(5)
+            continue
+        raise SystemExit(f"{name} devolvió HTTP {status}; se esperaba {sorted(expected)}")
+PY
+                                    then
+                                        restore_previous_images || true
+                                        exit 1
+                                    fi
                                 '''.stripIndent()
                             )
                         }
@@ -330,6 +393,25 @@ PY
                                 script: '''
                                     set -eu
 
+                                    previous_backend_image="$(docker inspect --format '{{.Config.Image}}' vialtros-backend 2>/dev/null || true)"
+                                    previous_frontend_image="$(docker inspect --format '{{.Config.Image}}' vialtros-frontend 2>/dev/null || true)"
+
+                                    restore_previous_images() {
+                                        if [ -n "$previous_backend_image" ] && [ -n "$previous_frontend_image" ] \
+                                            && docker image inspect "$previous_backend_image" >/dev/null 2>&1 \
+                                            && docker image inspect "$previous_frontend_image" >/dev/null 2>&1; then
+                                            echo 'Restaurando las imágenes anteriores de producción.'
+                                            BACKEND_IMAGE="$previous_backend_image" FRONTEND_IMAGE="$previous_frontend_image" \
+                                                docker compose \
+                                                    --project-name vialtros \
+                                                    --file docker-compose.yml \
+                                                    --env-file "$PROD_ENV_FILE" \
+                                                    up --detach --no-deps --wait --wait-timeout 300 backend frontend
+                                        else
+                                            echo 'No hay dos imágenes anteriores disponibles; se requiere revisar producción manualmente.'
+                                        fi
+                                    }
+
                                     docker volume inspect vialtros_postgres_data >/dev/null
                                     docker network inspect vialtros_vialtros-network >/dev/null
                                     test "$(docker inspect --format '{{.State.Health.Status}}' vialtros-postgres)" = healthy
@@ -340,17 +422,61 @@ PY
                                         --env-file "$PROD_ENV_FILE" \
                                         config --quiet
 
-                                    docker compose \
+                                    if ! docker compose \
                                         --project-name vialtros \
                                         --file docker-compose.yml \
                                         --env-file "$PROD_ENV_FILE" \
-                                        up --detach --no-deps --wait --wait-timeout 300 backend frontend
+                                        up --detach --no-deps --wait --wait-timeout 300 backend frontend; then
+                                        restore_previous_images || true
+                                        exit 1
+                                    fi
 
                                     docker compose \
                                         --project-name vialtros \
                                         --file docker-compose.yml \
                                         --env-file "$PROD_ENV_FILE" \
                                         ps backend frontend
+
+                                    if ! docker run --rm -i --network host \
+                                        -e SMOKE_FRONTEND_URL=https://vialtros.tech/ \
+                                        -e SMOKE_API_URL=https://vialtros.tech/api/ \
+                                        python:3.14-slim python - <<'PY'
+import os
+import time
+import urllib.error
+import urllib.request
+
+checks = [
+    ("frontend producción", os.environ["SMOKE_FRONTEND_URL"], {200}),
+    ("API producción", os.environ["SMOKE_API_URL"], {200, 401, 403}),
+]
+for name, url, expected in checks:
+    for attempt in range(1, 4):
+        try:
+            with urllib.request.urlopen(url, timeout=15) as response:
+                status = response.status
+        except urllib.error.HTTPError as response:
+            status = response.code
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            if attempt == 3:
+                raise SystemExit(f"{name} no respondió tras 3 intentos: {error}") from error
+            print(f"{name}: intento {attempt}/3 sin respuesta; se reintentará")
+            time.sleep(5)
+            continue
+
+        print(f"{name}: HTTP {status}")
+        if status in expected:
+            break
+        if status >= 500 and attempt < 3:
+            print(f"{name}: intento {attempt}/3 devolvió HTTP {status}; se reintentará")
+            time.sleep(5)
+            continue
+        raise SystemExit(f"{name} devolvió HTTP {status}; se esperaba {sorted(expected)}")
+PY
+                                    then
+                                        restore_previous_images || true
+                                        exit 1
+                                    fi
                                 '''.stripIndent()
                             )
                         }
