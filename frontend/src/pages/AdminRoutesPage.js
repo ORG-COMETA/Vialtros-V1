@@ -18,6 +18,11 @@ import {
   resolveCoordinatePair,
 } from "../services/routeCoordinates";
 import LocationAutocomplete from "../components/LocationAutocomplete";
+import RouteGeometryEditor from "../components/RouteGeometryEditor";
+import {
+  getRouteGeometryError,
+  getRouteSaveErrorMessage,
+} from "../services/routeGeometry";
 
 const EMPTY_FORM = {
   name: "",
@@ -29,6 +34,7 @@ const EMPTY_FORM = {
   origin_lng: null,
   destination_lat: null,
   destination_lng: null,
+  geometry: null,
 };
 
 export default function AdminRoutesPage({ role, onLogout }) {
@@ -41,6 +47,7 @@ export default function AdminRoutesPage({ role, onLogout }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [saveMessage, setSaveMessage] = useState("");
   const [confirmId, setConfirmId] = useState(null);
   const [passengerListRoute, setPassengerListRoute] = useState(null);
   const [sortCol, setSortCol] = useState(null);
@@ -75,6 +82,7 @@ export default function AdminRoutesPage({ role, onLogout }) {
   const openCreate = () => {
     setForm(EMPTY_FORM);
     setFormError("");
+    setSaveMessage("");
     setModal("create");
   };
   const openEdit = (r) => {
@@ -88,8 +96,10 @@ export default function AdminRoutesPage({ role, onLogout }) {
       origin_lng: r.origin_lng ?? null,
       destination_lat: r.destination_lat ?? null,
       destination_lng: r.destination_lng ?? null,
+      geometry: r.geometry ?? null,
     });
     setFormError("");
+    setSaveMessage("");
     setModal(r);
   };
 
@@ -104,6 +114,11 @@ export default function AdminRoutesPage({ role, onLogout }) {
     }
     if (!form.destination.trim()) {
       setFormError("El destino es obligatorio");
+      return;
+    }
+    const geometryError = getRouteGeometryError(form.geometry);
+    if (geometryError) {
+      setFormError(geometryError);
       return;
     }
     setSaving(true);
@@ -154,15 +169,14 @@ export default function AdminRoutesPage({ role, onLogout }) {
         destination_lat: destLat,
         destination_lng: destLng,
       };
-      if (modal === "create") await createRoute(payload);
+      const isCreate = modal === "create";
+      if (isCreate) await createRoute(payload);
       else await updateRoute(modal.id, payload);
       setModal(null);
+      setSaveMessage(isCreate ? "Ruta creada correctamente." : "Ruta actualizada correctamente.");
       load(search);
     } catch (e) {
-      const d = e?.response?.data;
-      setFormError(
-        typeof d === "object" ? JSON.stringify(d) : "Error al guardar",
-      );
+      setFormError(getRouteSaveErrorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -213,6 +227,11 @@ export default function AdminRoutesPage({ role, onLogout }) {
             Nueva ruta
           </button>
         </div>
+        {saveMessage && (
+          <p className="mb-4 text-sm font-medium text-green-700" role="status" aria-live="polite">
+            {saveMessage}
+          </p>
+        )}
 
         {/* Filtros */}
         <div className="flex flex-wrap items-center gap-3 mb-5">
@@ -388,6 +407,7 @@ export default function AdminRoutesPage({ role, onLogout }) {
         <Modal
           title={modal === "create" ? "Nueva ruta" : `Editar: ${modal.name}`}
           onClose={() => setModal(null)}
+          size="wide"
         >
           <div className="flex flex-col gap-3">
             <label className="text-xs font-medium text-gray-600">
@@ -435,6 +455,10 @@ export default function AdminRoutesPage({ role, onLogout }) {
               }
               placeholder="ej. Sector Los Pinos, Buenaventura"
             />
+            <RouteGeometryEditor
+              geometry={form.geometry}
+              onChange={(geometry) => setForm((current) => ({ ...current, geometry }))}
+            />
             <label className="text-xs font-medium text-gray-600">
               Conductor (opcional)
               <select
@@ -476,7 +500,7 @@ export default function AdminRoutesPage({ role, onLogout }) {
                 ))}
               </select>
             </label>
-            {formError && <p className="text-xs text-red-500">{formError}</p>}
+            {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}
             <div className="flex gap-2 pt-1">
               <button
                 onClick={handleSave}

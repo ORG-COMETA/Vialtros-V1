@@ -1,4 +1,5 @@
 import {
+  getStoredRouteGeometry,
   getStoredRouteCoordinates,
   hasCoordinatePair,
   isValidCoordinatePair,
@@ -57,5 +58,22 @@ describe("route coordinate resolution", () => {
     expect(getStoredRouteCoordinates(null, "origin")).toBeNull();
     expect(getStoredRouteCoordinates({ origin_lat: 3, origin_lng: 4 }, "stop"))
       .toBeNull();
+  });
+
+  it("converts valid stored GeoJSON coordinates to the map latitude/longitude order", () => {
+    expect(getStoredRouteGeometry({
+      geometry: {
+        type: "LineString",
+        coordinates: [[-77.03, 3.88], [-77.02, 3.89]],
+      },
+    })).toEqual([[3.88, -77.03], [3.89, -77.02]]);
+  });
+
+  it("ignores malformed stored geometries", () => {
+    expect(getStoredRouteGeometry({ geometry: { type: "Point", coordinates: [] } }))
+      .toBeNull();
+    expect(getStoredRouteGeometry({
+      geometry: { type: "LineString", coordinates: [[-77.03, 3.88]] },
+    })).toBeNull();
   });
 });

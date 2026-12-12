@@ -39,6 +39,7 @@ class Route(models.Model):
 	origin_lng = models.FloatField(null=True, blank=True)
 	destination_lat = models.FloatField(null=True, blank=True)
 	destination_lng = models.FloatField(null=True, blank=True)
+	geometry = models.JSONField(null=True, blank=True)
 	driver = models.ForeignKey(Driver, on_delete=models.SET_NULL, null=True)
 	passengers = models.ManyToManyField(Passenger, blank=True)
 	status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', db_index=True)

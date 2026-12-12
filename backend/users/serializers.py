@@ -1,6 +1,11 @@
+import math
+
 from rest_framework import serializers
 from .models import User, Driver, Passenger, Route, Tracking, PickupStatus, RouteRating
 from .utils import normalize_name
+
+
+MAX_ROUTE_GEOMETRY_POINTS = 5000
 
 
 def build_route_intermediate_stops(passengers):
@@ -173,11 +178,13 @@ class RouteSerializer(serializers.ModelSerializer):
     origin_lng = serializers.FloatField(min_value=-180, max_value=180, required=False, allow_null=True)
     destination_lat = serializers.FloatField(min_value=-90, max_value=90, required=False, allow_null=True)
     destination_lng = serializers.FloatField(min_value=-180, max_value=180, required=False, allow_null=True)
+    geometry = serializers.JSONField(required=False, allow_null=True)
 
     class Meta:
         model = Route
         fields = ('id', 'name', 'origin', 'destination',
                   'origin_lat', 'origin_lng', 'destination_lat', 'destination_lng',
+                  'geometry',
                   'driver', 'driver_detail',
                   'passengers', 'passenger_details', 'passenger_count', 'intermediate_stops',
                   'status', 'completed_at')
@@ -195,6 +202,58 @@ class RouteSerializer(serializers.ModelSerializer):
                     f'{prefix}_lat': 'La latitud y la longitud deben enviarse juntas.'
                 })
         return attrs
+
+    def validate_geometry(self, geometry):
+        if geometry is None:
+            return None
+        if not isinstance(geometry, dict) or geometry.get('type') != 'LineString':
+            raise serializers.ValidationError(
+                'El trazado debe ser una geometría GeoJSON LineString.'
+            )
+
+        coordinates = geometry.get('coordinates')
+        if not isinstance(coordinates, list) or not 2 <= len(coordinates) <= MAX_ROUTE_GEOMETRY_POINTS:
+            raise serializers.ValidationError(
+                f'El trazado debe contener entre 2 y {MAX_ROUTE_GEOMETRY_POINTS} puntos.'
+            )
+
+        normalized = []
+        first_point = None
+        has_distinct_point = False
+        for position in coordinates:
+            if (
+                not isinstance(position, list)
+                or len(position) != 2
+                or any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in position)
+            ):
+                raise serializers.ValidationError(
+                    'Cada punto del trazado debe tener longitud y latitud numéricas.'
+                )
+
+            longitude, latitude = position
+            if (
+                not -180 <= longitude <= 180
+                or not -90 <= latitude <= 90
+                or not math.isfinite(longitude)
+                or not math.isfinite(latitude)
+            ):
+                raise serializers.ValidationError(
+                    'El trazado contiene coordenadas fuera de los rangos geográficos válidos.'
+                )
+
+            point = [float(longitude), float(latitude)]
+            if first_point is None:
+                first_point = point
+            elif point != first_point:
+                has_distinct_point = True
+            normalized.append(point)
+
+        if not has_distinct_point:
+            raise serializers.ValidationError(
+                'El trazado debe incluir al menos dos puntos distintos.'
+            )
+
+        return {'type': 'LineString', 'coordinates': normalized}
 
     def get_intermediate_stops(self, obj):
         passengers = obj.passengers.all()
