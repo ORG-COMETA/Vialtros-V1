@@ -77,14 +77,14 @@ describe("TrackingPage route and GPS helpers", () => {
 
   it("keeps route signatures stable and distinguishes route stops", () => {
     expect(buildRouteSignature(null)).toBe("");
-    expect(buildRouteSignature({ origin: "Centro", destination: "Colegio" })).toBe("Centro->Colegio|");
+    expect(buildRouteSignature({ origin: "Centro", destination: "Colegio" })).toBe("Centro->Colegio||");
     expect(buildRouteSignature({
       origin_lat: 3.8,
       origin_lng: -77.2,
       destination_lat: 3.9,
       destination_lng: -77.1,
       intermediate_stops: [{ coords: [3.85, -77.15], label: "Parada" }],
-    })).toBe("3.8,-77.2->3.9,-77.1|3.85,-77.15,Parada");
+    })).toBe("3.8,-77.2->3.9,-77.1|3.85,-77.15,Parada|");
     expect(buildRouteSignature({
       origin_lat: 3.8,
       origin: "Centro",
@@ -94,7 +94,16 @@ describe("TrackingPage route and GPS helpers", () => {
         { lat: 3.86, lng: -77.16, label: "Etiqueta" },
         {},
       ],
-    })).toBe("Centro->Colegio|3.85,-77.15,Dirección|3.86,-77.16,Etiqueta|,,");
+    })).toBe("Centro->Colegio|3.85,-77.15,Dirección|3.86,-77.16,Etiqueta|,,|");
+    expect(buildRouteSignature({
+      origin: "Centro",
+      destination: "Colegio",
+      geometry: { type: "LineString", coordinates: [[-77.03, 3.88], [-77.02, 3.89]] },
+    })).not.toBe(buildRouteSignature({
+      origin: "Centro",
+      destination: "Colegio",
+      geometry: { type: "LineString", coordinates: [[-77.03, 3.88], [-77.01, 3.9]] },
+    }));
   });
 
   it("splits a planned route at the nearest vehicle projection and calculates remaining distance", () => {

@@ -1,3 +1,5 @@
+import { getRouteGeometryError } from "./routeGeometry";
+
 const ENDPOINTS = {
   origin: { latitude: "origin_lat", longitude: "origin_lng" },
   destination: { latitude: "destination_lat", longitude: "destination_lng" },
@@ -33,4 +35,11 @@ export function getStoredRouteCoordinates(route, endpoint) {
   const coordinates = [route[fields.latitude], route[fields.longitude]];
   if (!isValidCoordinatePair(coordinates)) return null;
   return coordinates.map(Number);
+}
+
+export function getStoredRouteGeometry(route) {
+  const geometry = route?.geometry;
+  if (getRouteGeometryError(geometry)) return null;
+
+  return geometry.coordinates.map(([longitude, latitude]) => [latitude, longitude]);
 }

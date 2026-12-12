@@ -307,7 +307,10 @@ function buildRouteSignature(route) {
       return `${lat ?? ""},${lng ?? ""},${s?.address || s?.label || ""}`;
     })
     .join("|");
-  return `${origin}->${destination}|${stops}`;
+  const geometry = route.geometry?.type === "LineString"
+    ? JSON.stringify(route.geometry.coordinates || [])
+    : "";
+  return `${origin}->${destination}|${stops}|${geometry}`;
 }
 
 function mergeTrackings(prev, incoming) {

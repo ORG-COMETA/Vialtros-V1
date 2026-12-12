@@ -14,6 +14,10 @@ import { connectAdminMonitoring } from "../services/adminWs";
 import { getTrackingsByRoute } from "../services/tracking";
 import { getRoute, getRouteMonitoringSummary, completeRoute } from "../services/admin";
 import {
+  getStoredRouteCoordinates,
+  getStoredRouteGeometry,
+} from "../services/routeCoordinates";
+import {
   getDriverAssignedRoutes,
   getUserAssignedRoute,
 } from "../services/dashboard";
@@ -864,6 +868,10 @@ export default function TrackingPage({ routeId: routeIdProp }) {
     const buildAdminRouteOverlays = async () => {
       const overlays = await Promise.all(
         adminRouteSummaries.map(async (route) => {
+          const storedGeometry = getStoredRouteGeometry(route);
+          if (storedGeometry) {
+            return { id: route.id, polyline: storedGeometry };
+          }
           if (!route.origin || !route.destination) {
             return { id: route.id, polyline: [] };
           }
@@ -978,6 +986,19 @@ export default function TrackingPage({ routeId: routeIdProp }) {
         }
 
         if (route?.origin && route?.destination) {
+          const storedGeometry = getStoredRouteGeometry(route);
+          if (storedGeometry) {
+            setOriginCoords(
+              getStoredRouteCoordinates(route, "origin") || storedGeometry[0],
+            );
+            setDestinationCoords(
+              getStoredRouteCoordinates(route, "destination") ||
+                storedGeometry[storedGeometry.length - 1],
+            );
+            setRoutePolyline(storedGeometry);
+            setRouteGeometryMode("custom");
+            setForceBuenaventuraDemo(false);
+          } else {
           // Prefer stored coordinates from Route model (precise, pre-resolved)
           const hasStoredOrigin =
             Number.isFinite(route.origin_lat) &&
@@ -1046,6 +1067,7 @@ export default function TrackingPage({ routeId: routeIdProp }) {
             setRouteGeometryMode("pending");
             setForceBuenaventuraDemo(true);
           }
+          }
         } else {
           setRouteGeometryMode("pending");
           setForceBuenaventuraDemo(true);
@@ -1104,6 +1126,23 @@ export default function TrackingPage({ routeId: routeIdProp }) {
         ) {
           // Route changed — update state and re-resolve polyline
           setRouteInfo(freshRoute);
+
+          const storedGeometry = getStoredRouteGeometry(freshRoute);
+          if (storedGeometry) {
+            setOriginCoords(
+              getStoredRouteCoordinates(freshRoute, "origin") || storedGeometry[0],
+            );
+            setDestinationCoords(
+              getStoredRouteCoordinates(freshRoute, "destination") ||
+                storedGeometry[storedGeometry.length - 1],
+            );
+            setRoutePolyline(storedGeometry);
+            setNavigationSteps(null);
+            setRouteGeometryMode("custom");
+            setForceBuenaventuraDemo(false);
+            lastRouteVersionRef.current = key;
+            return;
+          }
 
           const hasOrigin =
             Number.isFinite(freshRoute.origin_lat) &&
@@ -1751,6 +1790,13 @@ export default function TrackingPage({ routeId: routeIdProp }) {
     }
 
     if (routeIsLive) {
+      if (routeGeometryMode === "custom") {
+        return {
+          className: "alternate",
+          label: "Trazado personalizado",
+          statusLabel: "En ruta",
+        };
+      }
       if (routeGeometryMode === "verified") {
         return {
           className: "verified",
@@ -1772,6 +1818,13 @@ export default function TrackingPage({ routeId: routeIdProp }) {
       };
     }
 
+    if (routeGeometryMode === "custom") {
+      return {
+        className: "alternate",
+        label: "Trazado personalizado",
+        statusLabel: "Pendiente de iniciar",
+      };
+    }
     if (routeGeometryMode === "verified") {
       return {
         className: "verified",
@@ -2038,6 +2091,13 @@ export default function TrackingPage({ routeId: routeIdProp }) {
         Array.isArray(routePolyline) && routePolyline.length > 1
           ? routePolyline
           : null;
+      if (!playbackRoute) {
+        playbackRoute = getStoredRouteGeometry(routeInfo);
+        if (playbackRoute) {
+          setRoutePolyline(playbackRoute);
+          setRouteGeometryMode("custom");
+        }
+      }
       let streetRoute = null;
       if (!playbackRoute && routeInfo?.origin && routeInfo?.destination) {
         const hasStoredOrigin =
