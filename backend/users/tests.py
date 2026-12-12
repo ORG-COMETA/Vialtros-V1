@@ -173,7 +173,8 @@ class RouteMonitoringSummaryTests(APITestCase):
 		response = self.client.get('/api/routes/monitoring-summary/')
 
 		self.assertEqual(response.status_code, status.HTTP_200_OK)
-		self.assertEqual(response.data['stats']['students_total'], 2)
+		# DEMO JENKINS: el fixture tiene 2 estudiantes; 3 fuerza el fallo de CI.
+		self.assertEqual(response.data['stats']['students_total'], 3)
 		self.assertEqual(response.data['stats']['vehicles_active'], 1)
 
 		route_live = next(item for item in response.data['routes'] if item['id'] == self.route_live.id)
